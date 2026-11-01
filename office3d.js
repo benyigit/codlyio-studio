@@ -136,7 +136,9 @@ function updateWorldLabels() {
 function buildOffice() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#eeebe4");
-  scene.add(new THREE.HemisphereLight("#ffffff", "#b7a791", 2.3));
+  scene.add(new THREE.HemisphereLight("#ffffff", "#b7a791", 2.1));
+  const fill = new THREE.DirectionalLight("#fff4e2", .55);
+  fill.position.set(30, 26, 34); scene.add(fill);
   const sun = new THREE.DirectionalLight("#ffffff", 1.6);
   sun.position.set(-25, 42, 18); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -527,6 +529,7 @@ function animate(time) {
     else worker.rightArm.rotation.z = 0;
     worker.group.position.y = (!moving && worker.pathKey === "home" ? worker.seatHeight : WORKER_GROUND) - (seated ? .2 : 0) + idleBob + (moving && !state.options.reduceMotion ? Math.abs(Math.sin(phase * 2.2)) * 0.055 : 0);
   });
+  state.layout.tick?.(time);
   state.renderer.render(state.scene, state.camera);
   updateWorldLabels();
 }
@@ -605,6 +608,18 @@ function setupInteraction() {
   }, { passive: false });
 }
 
+// The lobby sign shows the workspace name and, once uploaded, its logo.
+function updateBrandSign(name, logo) {
+  const key = (name || "") + "|" + (logo || "");
+  if (!state.layout?.setBrand || state.brandKey === key) return;
+  state.brandKey = key;
+  if (!logo) { state.layout.setBrand(name); return; }
+  const image = new Image();
+  image.onload = () => { if (state.brandKey === key) state.layout.setBrand(name, image); };
+  image.onerror = () => { if (state.brandKey === key) state.layout.setBrand(name); };
+  image.src = logo;
+}
+
 export function setOffice3DVisible(visible) {
   state.visible = visible;
   if (state.renderer) state.renderer.setAnimationLoop(visible ? animate : null);
@@ -631,6 +646,7 @@ export function mountOffice3D(container, employees, options = {}, onSelect, onHo
     state.lastMapScale = state.camera.zoom;
   }
   state.selectedEmployee = options.selectedEmployee || "";
+  updateBrandSign(options.brandName, options.brandLogo);
   updateWorkers(employees);
   buildCamera();
   if (!state.interactionsReady) {

@@ -1003,7 +1003,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
     const tabs = SETTINGS_TABS.map(function (tab) { return '<button class="settings-tab ' + (state.settingsTab === tab ? "active" : "") + '" data-settings-tab="' + esc(tab) + '">' + esc(tab) + '</button>'; }).join("");
     let content = "";
     if (state.settingsTab === "General") {
-      content = '<h2>General</h2><div class="field"><label>Workspace name</label><input value="' + esc((state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio") + '" data-workspace-name></div>' + (state.workspaceProfile ? '<div class="workspace-profile-summary"><strong>' + esc(state.workspaceProfile.type || "Workspace") + (state.workspaceProfile.industry ? ' · ' + esc(state.workspaceProfile.industry) : '') + '</strong><span>' + esc(state.workspaceProfile.description || "Workspace profile saved to your account.") + '</span></div>' : '') + '<div class="field"><label>Interface theme</label><select data-theme-setting><option value="light" ' + (interfaceTheme === "light" ? "selected" : "") + '>Light</option><option value="dark" ' + (interfaceTheme === "dark" ? "selected" : "") + '>Dark</option></select><span class="field-help">Choose the appearance used on this device.</span></div><div class="field"><label>Time zone</label><select data-time-zone>' + timeZoneOptions(workspaceTimeZone()) + '</select></div><button class="button" data-action="save-general">Save</button>' + settingRow("Model runtime", state.apiOnline ? "Local runtime" : "Runtime offline") + settingRow("Workspace sync", cloudUser ? cloudSyncStatus : "Local only") + (cloudUser ? settingRow("Account", esc(cloudUser.email || "Signed in")) : "") + settingRow("Your role", "Owner");
+      content = '<h2>General</h2><div class="field"><label>Workspace name</label><input value="' + esc((state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio") + '" data-workspace-name></div><div class="field"><label>Company logo</label><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-workspace-logo><span class="field-help">' + (state.settings.workspaceLogo ? 'Shown on the lobby sign in your 3D office. <button class="credits-link" data-action="remove-logo">Remove logo</button>' : 'Shown on the lobby sign in your 3D office.') + '</span></div>' + (state.workspaceProfile ? '<div class="workspace-profile-summary"><strong>' + esc(state.workspaceProfile.type || "Workspace") + (state.workspaceProfile.industry ? ' · ' + esc(state.workspaceProfile.industry) : '') + '</strong><span>' + esc(state.workspaceProfile.description || "Workspace profile saved to your account.") + '</span></div>' : '') + '<div class="field"><label>Interface theme</label><select data-theme-setting><option value="light" ' + (interfaceTheme === "light" ? "selected" : "") + '>Light</option><option value="dark" ' + (interfaceTheme === "dark" ? "selected" : "") + '>Dark</option></select><span class="field-help">Choose the appearance used on this device.</span></div><div class="field"><label>Time zone</label><select data-time-zone>' + timeZoneOptions(workspaceTimeZone()) + '</select></div><button class="button" data-action="save-general">Save</button>' + settingRow("Model runtime", state.apiOnline ? "Local runtime" : "Runtime offline") + settingRow("Workspace sync", cloudUser ? cloudSyncStatus : "Local only") + (cloudUser ? settingRow("Account", esc(cloudUser.email || "Signed in")) : "") + settingRow("Your role", "Owner");
     } else if (state.settingsTab === "Language & market") {
       content = '<h2>Language & market</h2><div class="field"><label>Interface language</label><select data-interface-language><option value="tr" ' + (interfaceLanguage === "tr" ? "selected" : "") + '>Türkçe</option><option value="en" ' + (interfaceLanguage === "en" ? "selected" : "") + '>English</option></select><span class="field-help">The Manager’s replies can follow the interface language.</span></div><div class="field"><label>Default content language</label><input value="' + esc(state.settings.contentLanguage || "tr") + '" data-content-language></div><div class="field"><label>Default target market</label><input value="' + esc(state.settings.targetMarket || "TR") + '" data-target-market></div><button class="button" data-action="save-language">Save</button>';
     } else if (state.settingsTab === "Brand") {
@@ -1082,7 +1082,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
           showNames: state.showNames,
           reduceMotion: state.reduceMotion,
           activity: state.officeActivity,
-          selectedEmployee: state.selectedEmployee
+          selectedEmployee: state.selectedEmployee,
+          brandName: (state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio",
+          brandLogo: state.settings.workspaceLogo || ""
         }, function (employeeId) {
           state.selectedEmployee = employeeId;
           state.employeeProfileTab = "overview";
@@ -1633,6 +1635,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
           state.calendarDate = workspaceTodayDate();
         }
         persist(); render(); toast(cloudUser ? "Workspace preferences saved; syncing." : "Workspace preferences saved locally.");
+      } else if (name === "remove-logo") {
+        delete state.settings.workspaceLogo;
+        persist(); render(); toast("Logo removed from the office sign.");
       } else if (name === "save-language") {
         const lang = document.querySelector("[data-content-language]");
         const market = document.querySelector("[data-target-market]");
@@ -1714,6 +1719,26 @@ import { createWorkspaceStore } from "./workspace-store.js";
     }
     if (input.matches("[data-theme-setting]")) {
       applyStudioTheme(input.value);
+      return;
+    }
+    if (input.matches("[data-workspace-logo]")) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      // Logos are downscaled before saving so workspace sync stays small.
+      const image = new Image();
+      const url = URL.createObjectURL(file);
+      image.onload = function () {
+        const scale = Math.min(1, 320 / Math.max(image.naturalWidth || 320, image.naturalHeight || 320));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((image.naturalWidth || 320) * scale));
+        canvas.height = Math.max(1, Math.round((image.naturalHeight || 320) * scale));
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        state.settings.workspaceLogo = canvas.toDataURL("image/png");
+        persist(); render(); toast("Logo added to the office lobby sign.");
+      };
+      image.onerror = function () { URL.revokeObjectURL(url); toast("That image could not be read."); };
+      image.src = url;
       return;
     }
     if (input.dataset.option === "showNames") { state.showNames = input.checked; render(); }
