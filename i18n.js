@@ -2,6 +2,8 @@
   const LANGUAGE_STORE = "codly-studio-language";
   const THEME_STORE = "codly-studio-theme";
   const phrases = [
+    ["Sunucu odası", "Server room"], ["Toplantı odası", "Conference"],
+    ["Fotokopi ve malzeme", "Copy & supplies"], ["Mola odası", "Break room"],
     ["Codlyio Studio — Yapay zekâ ekibin, tek çalışma alanında", "Codlyio Studio — Your AI team, in one workspace"],
     ["Codlyio Studio ana sayfa", "Codlyio Studio home"], ["Ana menü", "Main navigation"], ["Mobil ana menü", "Mobile main menu"], ["Menüyü aç", "Open menu"],
     ["Studio bağlantıları", "Studio links"], ["Yasal bilgiler", "Legal information"], ["Codlyio GitHub", "Codlyio on GitHub"],

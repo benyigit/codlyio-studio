@@ -9,7 +9,7 @@ export function getDepartmentColor(department) {
   const index = DEPARTMENTS.indexOf(department);
   return DEPARTMENT_COLORS[index < 0 ? 0 : index];
 }
-// The twelve departments share one bullpen, arranged as low, open desk pods.
+// Department rooms open onto shared horizontal corridors and four vertical aisles.
 const COLS = [-22, -7.3, 7.3, 22];
 const ROWS = [-9, 2, 13];
 const ROOM_WIDTH = 12;
@@ -17,7 +17,7 @@ const ROOM_DEPTH = 12;
 const WORKER_GROUND = -0.06;
 const CAFE_CENTER = { x: 8.5, z: -21.5 };
 const MEETING_CENTER = { x: -23, z: -21.5 };
-const SERVER_ROOM = { x: -20.8, z: 2.55, width: 4.2, depth: 6.1 };
+const SERVER_ROOM = { x: 24, z: 28, width: 12, depth: 12 };
 const ZOOM_MIN = 0.62;
 const ZOOM_MAX = 4.5;
 const state = { renderer: null, scene: null, camera: null, observer: null, raycaster: null, pointer: null, workers: new Map(), container: null, labelLayer: null, roomLabels: [], labelPosition: new THREE.Vector3(), visible: false, options: {}, azimuth: 0.72, dragAzimuth: 0, polar: 0.78, distance: 82, selected: "", lastTime: 0, lastLabelUpdate: 0, onSelect: null, onHover: null, onZoom: null, hovered: "", ground: null, lastMapScale: null };
@@ -97,7 +97,7 @@ function updateWorldLabels() {
   const width = state.container.clientWidth;
   const height = state.container.clientHeight;
   const candidates = [];
-  state.roomLabels.forEach((label) => candidates.push({ element: label.element, position: label.position, priority: state.options.showNames ? 1 : 2 }));
+  state.roomLabels.forEach((label) => candidates.push({ element: label.element, position: label.position, priority: label.priority || (state.options.showNames ? 1 : 2) }));
   state.workers.forEach((worker) => {
     if (!worker.nameLabel) return;
     worker.nameLabel.style.display = "none";
@@ -498,27 +498,24 @@ function buildDepartmentDecor(scene, department, index, x, z) {
 }
 
 function buildServerRoom(scene) {
-  const left = SERVER_ROOM.x - SERVER_ROOM.width / 2;
-  const right = SERVER_ROOM.x + SERVER_ROOM.width / 2;
-  const north = SERVER_ROOM.z - SERVER_ROOM.depth / 2;
-  const south = SERVER_ROOM.z + SERVER_ROOM.depth / 2;
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(SERVER_ROOM.width - 0.18, 0.07, SERVER_ROOM.depth - 0.18), material("#555a61", 0.82));
-  floor.position.set(SERVER_ROOM.x, 0.2, SERVER_ROOM.z);
-  floor.receiveShadow = true;
-  scene.add(floor);
-  buildDoorWall(scene, "z", left, SERVER_ROOM.z, SERVER_ROOM.depth);
-  buildWallSegment(scene, "z", right, SERVER_ROOM.z, SERVER_ROOM.depth);
-  buildWallSegment(scene, "x", SERVER_ROOM.x, north, SERVER_ROOM.width);
-  buildWallSegment(scene, "x", SERVER_ROOM.x, south, SERVER_ROOM.width);
-  buildServerRack(scene, right - 0.65, north + 1.3);
-  buildServerRack(scene, right - 0.65, SERVER_ROOM.z);
-  buildServerRack(scene, right - 0.65, south - 1.3);
-  const console = box(scene, [1.55, 0.88, 0.58], [SERVER_ROOM.x - 1.45, 0.72, north + 0.72], "#5b554d");
-  box(scene, [1.6, 0.09, 0.64], [SERVER_ROOM.x - 1.45, 1.19, north + 0.72], "#b4a58c");
-  box(scene, [0.74, 0.48, 0.07], [SERVER_ROOM.x - 1.45, 1.58, north + 0.53], "#2d3340", { castShadow: false });
-  const screen = box(scene, [0.62, 0.36, 0.025], [SERVER_ROOM.x - 1.45, 1.58, north + 0.49], "#5b95a3", { castShadow: false });
-  screen.material.emissive = new THREE.Color("#2f6875");
-  state.roomLabels.push({ text: "Server room", color: "#51b7a8", position: new THREE.Vector3(SERVER_ROOM.x, 4.9, SERVER_ROOM.z - SERVER_ROOM.depth / 2 + 0.65), element: null, copy: null });
+  const { x, z, width, depth } = SERVER_ROOM;
+  buildOpenOfficeRoom(scene, x, z, width, depth, "Server room", "#62aba6", { entranceSide: -1 });
+  box(scene, [width - 0.5, 0.08, depth - 0.5], [x, 0.23, z], "#35474c");
+  // Two rows of full-height racks, with a clear central service aisle.
+  [-3.3, 3.3].forEach((dx) => {
+    [-2.6, 0, 2.6].forEach((dz) => {
+      const rack = buildServerRack(scene, x + dx, z + dz, dx < 0 ? Math.PI / 2 : -Math.PI / 2);
+      rack.scale.set(1.65, 1.45, 1.65);
+    });
+  });
+  box(scene, [0.65, 0.018, 10.8], [x, 0.28, z], "#648c90", { castShadow: false });
+  box(scene, [2.5, 1.2, 0.8], [x, 0.86, z + 4.5], "#9caeb1");
+  for (let vent = 0; vent < 6; vent++) {
+    box(scene, [2.1, 0.055, 0.04], [x, 0.5 + vent * 0.16, z + 4.05], "#425357", { castShadow: false });
+  }
+  // Cooling unit and cable tray make the infrastructure room recognizable.
+  box(scene, [1.7, 0.65, 0.5], [x + 3.2, 2.75, z + 5.5], "#d6dddd");
+  box(scene, [8.5, 0.14, 0.3], [x, 3.75, z + 4.8], "#5b6c71", { castShadow: false });
 }
 
 function buildMainEntrance(scene) {
@@ -542,34 +539,33 @@ function buildMainEntrance(scene) {
   }
 }
 
-function buildOpenOfficeRoom(scene, x, z, width, depth, title, accent = "#a58d70") {
-  const front = z + depth / 2;
-  const wall = "#ded8cd";
-  const trim = "#a99f91";
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(width - 0.25, 0.08, depth - 0.25), material("#827f79", 0.96));
-  floor.position.set(x, 0.15, z);
-  floor.receiveShadow = true;
-  scene.add(floor);
-
-  // Three full walls and a low front wall with a centered doorway keep the
-  // rooms connected to the bullpen, like a real office suite.
-  box(scene, [0.18, 2.55, depth], [x - width / 2, 1.36, z], wall);
-  box(scene, [0.18, 2.55, depth], [x + width / 2, 1.36, z], wall);
-  box(scene, [width, 2.55, 0.18], [x, 1.36, z - depth / 2], wall);
-  const doorGap = 2.35;
-  const sideWidth = (width - doorGap) / 2;
-  box(scene, [sideWidth, 2.55, 0.18], [x - doorGap / 2 - sideWidth / 2, 1.36, front], wall);
-  box(scene, [sideWidth, 2.55, 0.18], [x + doorGap / 2 + sideWidth / 2, 1.36, front], wall);
-  box(scene, [width, 0.16, 0.24], [x, 0.28, front], trim);
-  box(scene, [width, 0.12, 0.24], [x, 2.63, front], trim);
-  const sign = makeLabel(title.toUpperCase(), "#ece8df", "#56524d", 420);
-  sign.scale.set(Math.min(3.1, width * 0.22), 0.55, 1);
-  sign.position.set(x, 2.92, front + 0.16);
-  scene.add(sign);
-
-  // A restrained accent strip identifies rooms without turning the office
-  // into a collection of brightly colored boxes.
-  box(scene, [Math.min(width - 1.2, 4.8), 0.08, 0.14], [x, 2.47, front + 0.1], accent, { castShadow: false });
+function buildOpenOfficeRoom(scene, x, z, width, depth, title, accent = "#a58d70", options = {}) {
+  const side = options.entranceSide || 1;
+  const front = z + side * depth / 2;
+  const back = z - side * depth / 2;
+  const wall = "#d7cebd";
+  const trim = "#716858";
+  box(scene, [width - 0.25, 0.08, depth - 0.25], [x, 0.15, z], "#8b877d", { castShadow: false });
+  // Solid side/back walls, visible caps and a cutaway facade expose the room
+  // contents while retaining a legible architectural plan from above.
+  for (const edge of [-1, 1]) {
+    box(scene, [0.32, 3.2, depth], [x + edge * width / 2, 1.72, z], wall);
+    box(scene, [0.4, 0.12, depth], [x + edge * width / 2, 3.36, z], trim);
+  }
+  box(scene, [width, 3.2, 0.32], [x, 1.72, back], wall);
+  box(scene, [width, 0.12, 0.4], [x, 3.36, back], trim);
+  const gap = 2.6;
+  const segment = (width - gap) / 2;
+  for (const edge of [-1, 1]) {
+    const wallX = x + edge * (gap + segment) / 2;
+    box(scene, [segment, 1.55, 0.32], [wallX, 0.9, front], wall);
+    box(scene, [segment, 0.1, 0.4], [wallX, 1.72, front], accent);
+    box(scene, [0.18, 3.2, 0.34], [x + edge * gap / 2, 1.72, front], trim);
+  }
+  box(scene, [gap + 0.2, 0.18, 0.36], [x, 3.3, front], trim);
+  box(scene, [gap, 0.025, 0.8], [x, 0.19, front], accent, { castShadow: false });
+  if (title) state.roomLabels.push({ text: title, color: accent, priority: 4,
+    position: new THREE.Vector3(x, 4.3, z), element: null, copy: null });
   return { x, z, width, depth, front };
 }
 
@@ -604,7 +600,9 @@ function buildOffice() {
   box(scene, [67.5, 0.12, 65.5], [0, 0.03, 4], "#77746e", { castShadow: false });
   [-16, 0, 16].forEach((x) => box(scene, [0.045, 0.012, 57], [x, 0.112, 2], "#807d77", { castShadow: false }));
   [-8, 8].forEach((z) => box(scene, [65, 0.012, 0.045], [0, 0.112, z], "#807d77", { castShadow: false }));
-  COLS.forEach((x) => ROWS.forEach((z) => buildFluorescentPanel(scene, x, z)));
+  // Contrasting corridors form a continuous, readable circulation plan.
+  [-14.65, 0, 14.65, 30.4].forEach((x) => box(scene, [1.9, 0.025, 35.7], [x, 0.115, 3.5], "#b7ad99", { castShadow: false }));
+  [-14, -3.5, 7.5, 18.5, 21].forEach((z) => box(scene, [63, 0.025, 1.35], [0, 0.12, z], "#b7ad99", { castShadow: false }));
 
   const roomCenters = new Map();
   state.roomLabels = [];
@@ -614,11 +612,9 @@ function buildOffice() {
     const x = COLS[col];
     const z = ROWS[row];
     roomCenters.set(department, { x, z, index });
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(12.3, 0.035, 9.1), material(DEPARTMENT_COLORS[index], 0.98, { transparent: true, opacity: 0.1 }));
-    pad.position.set(x, 0.14, z);
-    scene.add(pad);
-    box(scene, [0.12, 0.045, 8.9], [x - 6.08, 0.17, z], DEPARTMENT_COLORS[index], { castShadow: false });
-    state.roomLabels.push({ text: department, color: DEPARTMENT_COLORS[index], position: new THREE.Vector3(x, 2.85, z - 4.15), element: null, copy: null });
+    buildOpenOfficeRoom(scene, x, z, 12.3, 9.1, "", DEPARTMENT_COLORS[index]);
+    state.roomLabels.push({ text: department, color: DEPARTMENT_COLORS[index],
+      position: new THREE.Vector3(x, 4.0, z + 3.6), element: null, copy: null });
     // Three permanent workstations per pod keep the shared office populated
     // even when a department currently has only one or two teammates.
     [-4.1, -1.35, 1.35].forEach((deskX) => {
@@ -706,7 +702,7 @@ function buildOffice() {
   receptionSign.scale.set(2.55, 0.55, 1);
   scene.add(receptionSign);
   buildWaterCooler(scene, -14.8, 19.5);
-  buildPlanter(scene, 28, 26, 1.05);
+  buildServerRoom(scene);
   buildPlanter(scene, -30, 12, 0.85);
   buildFilingCabinet(scene, 30.4, -3, -Math.PI / 2);
 
@@ -1064,25 +1060,45 @@ function workerDestination(worker, person) {
 
 function workerRoute(worker, person, activity, destination) {
   const current = worker.group.position;
-  const selectedActivity = activity && activity.participantIds.includes(person.id);
+  const index = Math.max(0, DEPARTMENTS.indexOf(person.department));
+  const center = { x: COLS[index % 4], z: ROWS[Math.floor(index / 4)] };
+  const aisleX = [-14.65, 0, 14.65, 30.4][index % 4];
+  const corridorZ = center.z + 5.5;
   const waypoints = [];
-  const add = (x, z) => {
-    const previous = waypoints[waypoints.length - 1];
-    if (!previous || Math.abs(previous.x - x) + Math.abs(previous.z - z) > 0.05) waypoints.push(new THREE.Vector3(x, WORKER_GROUND, z));
-  };
-  if (selectedActivity) {
-    const roomX = activity.type === "meeting" ? MEETING_CENTER.x : CAFE_CENTER.x;
-    add(current.x, 21.4);
-    add(roomX, 21.4);
-    add(roomX, -13.1);
-    add(destination.x, destination.z);
-  } else {
-    if (current.z < -14) {
-      const roomXs = [-23.5, -8, 8, 24];
-      const roomX = roomXs.reduce((best, value) => Math.abs(value - current.x) < Math.abs(best - current.x) ? value : best, roomXs[0]);
-      add(roomX, -13.1);
-      add(roomX, 21.4);
+  const add = (x, z) => waypoints.push(new THREE.Vector3(x, WORKER_GROUND, z));
+  const insideHome = Math.abs(current.x - center.x) < 6.15 && Math.abs(current.z - center.z) < 4.55;
+  if (activity && activity.participantIds.includes(person.id)) {
+    const roomX = activity.type === "meeting" ? -23.5 : 8;
+    if (insideHome) {
+      add(current.x, center.z + 3.4);
+      add(center.x, center.z + 3.4);
+      add(center.x, corridorZ);
+      add(aisleX, corridorZ);
+    } else if (current.z < -14.4) {
+      const exitX = current.x < -16 ? -23.5 : 8;
+      add(exitX, current.z);
+      add(exitX, -14);
+      add(aisleX, -14);
+    } else {
+      add(aisleX, current.z);
     }
+    add(aisleX, -14);
+    add(roomX, -14);
+    add(roomX, -16);
+    add(destination.x, destination.z);
+  } else if (insideHome) {
+    add(worker.home.x, worker.home.z);
+  } else {
+    if (current.z < -14.4) {
+      const exitX = current.x < -16 ? -23.5 : 8;
+      add(exitX, current.z);
+      add(exitX, -14);
+      add(aisleX, -14);
+    } else add(aisleX, current.z);
+    add(aisleX, corridorZ);
+    add(center.x, corridorZ);
+    add(center.x, center.z + 3.4);
+    add(worker.home.x, center.z + 3.4);
     add(worker.home.x, worker.home.z);
   }
   return waypoints;
@@ -1098,8 +1114,7 @@ function updateWorkers(employees) {
     const center = { x: COLS[index % 4], z: ROWS[Math.floor(index / 4)] };
     const offsets = [
       [-4.1, -1.35], [-1.35, -1.35], [1.35, -1.35], [4.1, -1.35],
-      [-4.1, 2.65], [-1.35, 2.65], [1.35, 2.65], [4.1, 2.65],
-      [-2.75, 5.25], [0, 5.25], [2.75, 5.25]
+      [-4.1, 1.5], [-1.35, 1.5], [1.35, 1.5], [4.1, 1.5]
     ];
     const offset = offsets[count % offsets.length];
     const home = new THREE.Vector3(center.x + offset[0], WORKER_GROUND, center.z + offset[1] + 0.85);
@@ -1122,7 +1137,7 @@ function updateWorkers(employees) {
     }
     worker.nameLabel.style.setProperty("--department-color", DEPARTMENT_COLORS[index]);
     worker.nameLabel.querySelector(".office-label-dot").style.backgroundColor = DEPARTMENT_COLORS[index];
-    worker.wanderBounds = { minX: center.x - 5.15, maxX: center.x + 5.15, minZ: center.z - 4.2, maxZ: center.z + 4.8 };
+    worker.wanderBounds = { minX: center.x - 5.15, maxX: center.x + 5.15, minZ: center.z - 4.2, maxZ: center.z + 3.4 };
     worker.selectionRing.visible = person.id === state.selectedEmployee;
     worker.cup.visible = person.status === "Coffee";
     if (worker.name !== person.name) {
