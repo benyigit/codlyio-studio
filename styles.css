@@ -710,3 +710,8 @@ td, .setting-row, .meeting-participant { border-color: var(--line); color: #4148
   .onboarding-grid { grid-template-columns: 1fr; gap: 0; }
 }
 }
+
+/* The architectural scene keeps its warm, readable material palette in both UI themes. */
+.office-label-layer .office-world-label { background: #faf7efee; color: #736c5f; border-color: #e1d9c955; box-shadow: 0 1px 4px #584e3610; backdrop-filter: none; }
+.office-label-layer .office-world-label.room { min-height: 18px; padding: 0 8px; font-size: 8px; font-weight: 600; letter-spacing: .035em; text-transform: uppercase; }
+.office-label-layer .office-world-label.room .office-label-dot { display: none; }

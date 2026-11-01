@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { createOfficeInterior, findOfficePath } from '../office-layout.js';
+import { createOfficeInterior, findOfficePath, officeStationKey } from '../office-layout.js';
 
 // Only texture painting is stubbed; geometry, furniture footprints, station
 // assignment data and the navigation graph are the production implementation.
@@ -16,7 +16,7 @@ const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const roster = JSON.parse(app.match(/const SEED_EMPLOYEES = (\[[\s\S]*?\n  \]);/)[1]);
 const counts = new Map(), occupied = new Set();
 for (const [name, role, department] of roster) {
-  const key = department === 'Software Development' && /devops|infrastructure/i.test(role) ? '__server' : department;
+  const key = officeStationKey({department,role});
   const index = counts.get(key) || 0;
   counts.set(key, index + 1);
   const seats = layout.stations.get(key);
@@ -49,8 +49,16 @@ for (const [department, seats] of layout.stations) {
     }
   }
 }
+const floors=[];
 scene.traverse(object => {
+  if(object.userData.floorSurface)floors.push(object.userData.floorSurface);
   if (!object.isMesh) return;
   assert.ok(object.geometry.attributes.position.array.every(Number.isFinite), 'Non-finite geometry');
 });
+// Regress the zoom-dependent flicker: overlapping finishes cannot share a plane.
+for(let i=0;i<floors.length;i++)for(let j=i+1;j<floors.length;j++){
+  const a=floors[i],b=floors[j];
+  const overlap=Math.abs(a.x-b.x)<(a.w+b.w)/2 && Math.abs(a.z-b.z)<(a.d+b.d)/2;
+  assert.ok(!overlap||Math.abs(a.top-b.top)>=.025,'Overlapping floor finishes need physical separation');
+}
 console.log(`${roster.length} unique employee seats; ${checked} unobstructed shared-space routes; geometry valid.`);

@@ -1,5 +1,5 @@
 import * as THREE from "./node_modules/three/build/three.module.js";
-import { createOfficeInterior, findOfficePath } from "./office-layout.js";
+import { createOfficeInterior, findOfficePath, officeStationKey } from "./office-layout.js";
 
 const DEPARTMENTS = [
   "Executive", "Product", "Research", "Data & Analytics", "Software Development", "Design",
@@ -11,11 +11,9 @@ export function getDepartmentColor(department) {
   return DEPARTMENT_COLORS[index < 0 ? 0 : index];
 }
 const WORKER_GROUND = 0.08;
-const CAFE_CENTER = { x: 10.6, z: 6 };
-const MEETING_CENTER = { x: -8, z: -17 };
 const ZOOM_MIN = 0.62;
 const ZOOM_MAX = 4.5;
-const state = { renderer: null, scene: null, camera: null, observer: null, raycaster: null, pointer: null, workers: new Map(), container: null, labelLayer: null, roomLabels: [], labelPosition: new THREE.Vector3(), visible: false, options: {}, azimuth: 0.72, dragAzimuth: 0, polar: 0.78, distance: 82, selected: "", lastTime: 0, lastLabelUpdate: 0, onSelect: null, onHover: null, onZoom: null, hovered: "", ground: null, lastMapScale: null };
+const state = { renderer: null, scene: null, camera: null, observer: null, raycaster: null, pointer: null, workers: new Map(), container: null, labelLayer: null, roomLabels: [], labelPosition: new THREE.Vector3(), visible: false, options: {}, azimuth: 0.72, dragAzimuth: 0, polar: 0.96, distance: 82, selected: "", lastTime: 0, lastLabelUpdate: 0, onSelect: null, onHover: null, onZoom: null, hovered: "", ground: null, lastMapScale: null };
 
 function material(color, roughness = 0.78, extra = {}) {
   return new THREE.MeshStandardMaterial(Object.assign({ color, roughness }, extra));
@@ -137,14 +135,14 @@ function updateWorldLabels() {
 
 function buildOffice() {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#dfdfd6");
-  scene.add(new THREE.HemisphereLight("#fff9ed", "#6c7468", 1.85));
-  const sun = new THREE.DirectionalLight("#fff2d9", 2.5);
+  scene.background = new THREE.Color("#eeebe4");
+  scene.add(new THREE.HemisphereLight("#ffffff", "#b7a791", 2.3));
+  const sun = new THREE.DirectionalLight("#ffffff", 1.6);
   sun.position.set(-25, 42, 18); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -44, right: 44, top: 40, bottom: -40, far: 110 });
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = .04; scene.add(sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), material("#dfdfd6"));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshBasicMaterial({color:"#eeebe4",toneMapped:false}));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.64; ground.receiveShadow = true; scene.add(ground);
   const layout = createOfficeInterior(THREE, scene);
   state.roomLabels = layout.labels;
@@ -383,7 +381,7 @@ function buildCamera() {
   const height = Math.max(state.container?.clientHeight || 500, 300);
   const aspect = width / height;
   // Keep the whole floor visible while using more of the tall Office viewport.
-  const size = Math.max(68, 92 / aspect);
+  const size = Math.max(60, 85 / aspect);
   state.camera.left = -size * aspect / 2;
   state.camera.right = size * aspect / 2;
   state.camera.top = size / 2;
@@ -432,7 +430,7 @@ function updateWorkers(employees) {
   employees.forEach((person) => {
     const workerKey = DEPARTMENTS.includes(person.department) ? person.department : "Executive";
     const index = DEPARTMENTS.indexOf(workerKey);
-    const stationKey = workerKey === "Software Development" && /devops|infrastructure/i.test(person.role || "") ? "__server" : workerKey;
+    const stationKey = officeStationKey(person);
     const count = counts.get(stationKey) || 0;
     counts.set(stationKey, count + 1);
     const seats = state.layout.stations.get(stationKey) || state.layout.stations.get("Executive");
@@ -444,8 +442,10 @@ function updateWorkers(employees) {
     worker.department = workerKey;
     worker.status = person.status;
     const departmentHsl = new THREE.Color(DEPARTMENT_COLORS[index]).getHSL({});
-    worker.shirt.color.setHSL(departmentHsl.h, 0.26, 0.58);
+    worker.shirt.color.setHSL(departmentHsl.h, 0.38, 0.62);
     worker.home.copy(home);
+    worker.standingAtHome = seat.kind === "standing";
+    worker.seatHeight = seat.height || WORKER_GROUND;
     if (!worker.nameLabel) {
       const created = makeWorldLabel("employee", person.name, DEPARTMENT_COLORS[index]);
       worker.nameLabel = created.element;
@@ -479,8 +479,8 @@ function updateWorkers(employees) {
       worker.nextWanderAt = Date.now() + 5000 + Math.random() * 14000;
     }
     if (person.status === "Meeting" || person.status === "Speaking") {
-      worker.lookTarget.set(MEETING_CENTER.x, WORKER_GROUND, MEETING_CENTER.z);
-    } else if (person.status === "Coffee") worker.lookTarget.set(CAFE_CENTER.x, WORKER_GROUND, CAFE_CENTER.z);
+      worker.lookTarget.set(state.layout.meetingCenter.x, WORKER_GROUND, state.layout.meetingCenter.z);
+    } else if (person.status === "Coffee") worker.lookTarget.set(state.layout.coffeeCenter.x, WORKER_GROUND, state.layout.coffeeCenter.z);
     else worker.lookTarget.set(seat.lookX, WORKER_GROUND, seat.lookZ);
   });
   state.workers.forEach((worker, id) => {
@@ -518,14 +518,14 @@ function animate(time) {
     const phase = time * 0.006 + worker.phase;
     const movingWave = moving && !state.options.reduceMotion ? Math.sin(phase * 2.2) * 0.62 : 0;
     const idleBob = ["Meeting", "Speaking", "Coffee"].includes(worker.status) && !state.options.reduceMotion ? Math.sin(phase) * 0.035 : 0;
-    const seated = !moving && worker.pathKey === "home" && Math.hypot(worker.group.position.x - worker.home.x, worker.group.position.z - worker.home.z) < .5;
+    const seated = !worker.standingAtHome && !moving && worker.pathKey === "home" && Math.hypot(worker.group.position.x - worker.home.x, worker.group.position.z - worker.home.z) < .5;
     worker.leftLeg.rotation.x = seated ? -.85 : movingWave;
     worker.rightLeg.rotation.x = seated ? -.85 : -movingWave;
     worker.leftArm.rotation.x = seated ? -.55 : -movingWave * 0.48;
     worker.rightArm.rotation.x = seated ? -.55 : movingWave * 0.48;
     if (worker.status === "Speaking" && !state.options.reduceMotion) worker.rightArm.rotation.z = Math.sin(phase * 2.5) * 0.55 - 0.12;
     else worker.rightArm.rotation.z = 0;
-    worker.group.position.y = WORKER_GROUND - (seated ? .2 : 0) + idleBob + (moving && !state.options.reduceMotion ? Math.abs(Math.sin(phase * 2.2)) * 0.055 : 0);
+    worker.group.position.y = (!moving && worker.pathKey === "home" ? worker.seatHeight : WORKER_GROUND) - (seated ? .2 : 0) + idleBob + (moving && !state.options.reduceMotion ? Math.abs(Math.sin(phase * 2.2)) * 0.055 : 0);
   });
   state.renderer.render(state.scene, state.camera);
   updateWorldLabels();

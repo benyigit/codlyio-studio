@@ -2,6 +2,9 @@
   const LANGUAGE_STORE = "codly-studio-language";
   const THEME_STORE = "codly-studio-theme";
   const phrases = [
+    ["Araştırma laboratuvarı", "Research lab"], ["QA laboratuvarı", "QA lab"],
+    ["Video stüdyosu", "Video studio"], ["Kreatif stüdyo", "Creative studio"],
+    ["Kahve köşesi", "Coffee corner"], ["Ortak alan", "Team hub"],
     ["Ürün ve araştırma", "Product & research"], ["Büyüme ve kampanyalar", "Growth & campaigns"],
     ["Resepsiyon", "Reception"], ["Lavabolar", "Restrooms"],
     ["Sunucu odası", "Server room"], ["Toplantı odası", "Conference"],
