@@ -2,6 +2,8 @@
   const LANGUAGE_STORE = "codly-studio-language";
   const THEME_STORE = "codly-studio-theme";
   const phrases = [
+    ["Ürün ve araştırma", "Product & research"], ["Büyüme ve kampanyalar", "Growth & campaigns"],
+    ["Resepsiyon", "Reception"], ["Lavabolar", "Restrooms"],
     ["Sunucu odası", "Server room"], ["Toplantı odası", "Conference"],
     ["Fotokopi ve malzeme", "Copy & supplies"], ["Mola odası", "Break room"],
     ["Codlyio Studio — Yapay zekâ ekibin, tek çalışma alanında", "Codlyio Studio — Your AI team, in one workspace"],

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node build-static.mjs",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "check:office": "node scripts/check-office-layout.mjs"
   },
   "engines": {
     "node": ">=22"

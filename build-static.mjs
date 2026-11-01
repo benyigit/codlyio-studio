@@ -9,6 +9,7 @@ const staticFiles = [
   "office.html",
   "app.js",
   "office3d.js",
+  "office-layout.js",
   "workspace-store.js",
   "styles.css",
   "landing.css",
