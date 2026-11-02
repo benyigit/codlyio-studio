@@ -53,12 +53,14 @@
 
       <header class="topbar">
         <div class="workspace-switcher">
-          <button class="workspace-switch" id="workspace-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Switch workspace" title="Switch workspace"><span class="workspace-switch-name">Codlyio Studio</span><span class="workspace-switch-chevron" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg></span></button>
+          <button class="workspace-switch" id="workspace-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Switch workspace" title="Switch workspace"><span class="workspace-mark" id="workspace-mark" aria-hidden="true">C</span><span class="workspace-switch-name">Codlyio Studio</span><span class="workspace-switch-chevron" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg></span></button>
           <div class="workspace-menu hidden" id="workspace-menu" role="menu" aria-label="Workspaces"></div>
         </div>
+        <span class="topbar-divider" aria-hidden="true">/</span>
+        <span class="topbar-crumb" id="topbar-crumb"></span>
         <div class="topbar-actions">
           <span class="live-pill" id="runtime-indicator"><span class="online-dot" id="runtime-pill-dot"></span> Connecting…</span>
-          <button class="icon-button" id="notifications-button" aria-label="Notifications">♧<span class="notification-dot"></span></button>
+          <button class="icon-button" id="notifications-button" aria-label="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="notification-dot"></span></button>
           <button class="stop-button" id="stop-all">⊗ <span>Stop all</span></button>
           <button class="user-avatar" id="account-menu" aria-label="Account">Y</button>
         </div>

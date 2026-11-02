@@ -703,7 +703,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const workspaces = state.workspaces || [];
     menu.innerHTML = '<div class="workspace-menu-title">Workspaces</div>' + workspaces.map(function (workspace) {
       const active = workspace.id === state.activeWorkspaceId;
-      return '<button class="workspace-menu-item' + (active ? ' active' : '') + '" type="button" role="menuitemradio" aria-checked="' + active + '" data-workspace-id="' + esc(workspace.id) + '"><span class="workspace-menu-name">' + esc(workspace.name) + '</span><span class="workspace-menu-check" aria-hidden="true">' + (active ? '✓' : '') + '</span></button>';
+      return '<button class="workspace-menu-item' + (active ? ' active' : '') + '" type="button" role="menuitemradio" aria-checked="' + active + '" data-workspace-id="' + esc(workspace.id) + '"><span class="workspace-menu-mark" aria-hidden="true">' + esc(String(workspace.name || "W").trim().charAt(0).toUpperCase()) + '</span><span class="workspace-menu-name">' + esc(workspace.name) + '</span><span class="workspace-menu-check" aria-hidden="true">' + (active ? '✓' : '') + '</span></button>';
     }).join("") + '<div class="workspace-menu-separator"></div><button class="workspace-menu-create" type="button" data-action="create-workspace"><span aria-hidden="true">＋</span><span>Create workspace</span></button>';
     menu.classList.toggle("hidden", !state.workspaceMenuOpen);
     if (switchButton) switchButton.setAttribute("aria-expanded", String(state.workspaceMenuOpen));
@@ -1032,17 +1032,27 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       day.setDate(start.getDate() + i);
       const outside = day.getMonth() !== month;
       const isToday = day.getFullYear() === today.year && day.getMonth() + 1 === today.month && day.getDate() === today.day;
-      cells += '<div class="calendar-cell ' + (outside ? "outside" : "") + ' ' + (isToday ? "today" : "") + '">' + day.getDate() + '</div>';
+      const weekend = day.getDay() === 0 || day.getDay() === 6;
+      cells += '<div class="calendar-cell ' + (outside ? "outside" : "") + ' ' + (isToday ? "today" : "") + (weekend ? " weekend" : "") + '"><span class="calendar-day">' + day.getDate() + '</span></div>';
     }
     return cells;
   }
+
+  function studioHero(kicker, title, subtitle, stats, side) {
+    return '<header class="set-hero studio-hero"><div class="set-hero-copy"><span class="set-kicker">' + kicker + '</span><h1>' + title + '</h1><p>' + subtitle + '</p></div>' + (side ? '<div class="studio-hero-side">' + side + '</div>' : '') + (stats ? '<div class="set-stats">' + stats + '</div>' : '') + '</header>';
+  }
+  function studioStat(label, value, tone) { return '<div class="set-stat"><span>' + label + '</span><strong class="' + (tone || "") + '">' + (tone !== undefined ? '<i></i>' : '') + value + '</strong></div>'; }
+  function statusTone(status) { return status === "Working" || status === "Speaking" ? "ok" : status === "Meeting" || status === "Coffee" ? "warn" : status === "Offline" ? "bad" : ""; }
+  function statusPill(person) { return '<span class="studio-status ' + statusTone(person.status) + '"><i></i>' + esc(person.status) + '</span>'; }
 
   function renderCalendar() {
     const year = state.calendarDate.getFullYear();
     const month = state.calendarDate.getMonth();
     const monthLabel = new Date(Date.UTC(year, month, 1)).toLocaleString(studioLocale(), { month: "long", year: "numeric", timeZone: "UTC" });
-    return '<div class="page">' + pageHeader("Calendar", "Planned posts, shown in your workspace time zone.") + '<div class="calendar-toolbar"><div><h2 class="serif" style="margin:0;font-size:23px;font-weight:400">' + monthLabel + '</h2><span class="muted" style="font-size:9px">' + esc(workspaceTimeZone()) + ' · ' + state.calendarMode + ' view</span></div><div style="display:flex;gap:6px;align-items:center"><button class="button small" data-action="calendar-prev">‹</button><button class="button small" data-action="calendar-today">Today</button><button class="button small" data-action="calendar-next">›</button><button class="filter-chip ' + (state.calendarMode === "Month" ? "active" : "") + '" data-calendar-mode="Month">Month</button><button class="filter-chip ' + (state.calendarMode === "Week" ? "active" : "") + '" data-calendar-mode="Week">Week</button></div></div><div class="calendar-grid">' + calendarMarkup() + '</div><div class="empty-state" style="margin-top:15px;padding:20px">Nothing is planned for this period.</div></div>';
+    const controls = '<div class="cal-controls"><div class="cal-nav"><button class="button small" data-action="calendar-prev" aria-label="Previous">‹</button><button class="button small" data-action="calendar-today">Today</button><button class="button small" data-action="calendar-next" aria-label="Next">›</button></div><div class="set-segment">' + ["Month", "Week"].map(function (mode) { return '<label class="' + (state.calendarMode === mode ? "active" : "") + '" data-calendar-mode="' + mode + '">' + mode + '</label>'; }).join("") + '</div></div>';
+    return '<div class="page studio-page calendar-page">' + studioHero(ui("TAKVİM", "CALENDAR"), esc(monthLabel), "Planned posts, shown in your workspace time zone.", studioStat(ui("Saat dilimi", "Time zone"), esc(workspaceTimeZone())) + studioStat(ui("Görünüm", "View"), state.calendarMode === "Week" ? ui("Hafta", "Week") : ui("Ay", "Month")) + studioStat(ui("Planlanan", "Planned"), "0", "") + studioStat(ui("Yayın bağlantısı", "Publishing"), ui("Bağlı değil", "Not connected"), "warn"), controls) + '<section class="set-group cal-card"><div class="calendar-grid' + (state.calendarMode === "Week" ? " week" : "") + '">' + calendarMarkup() + '</div></section><div class="studio-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/></svg><div><strong>Nothing is planned for this period.</strong><span>' + ui("Yöneticiden içerik planlamasını iste; planlanan gönderiler burada görünür.", "Ask the Manager to plan content; scheduled posts will appear here.") + '</span></div></div></div>';
   }
+
 
   function renderCampaigns() {
     return '<div class="page">' + pageHeader("Campaigns", "Meta ads your team runs from your content. Your ad platform bills the account directly.") + '<div class="callout">Ad publishing requires a connected ad platform and verified spend reporting. Saving a budget alone does not enable campaigns.</div><div class="empty-state"><strong>No campaigns yet</strong>Ask the Manager to promote content within a weekly maximum.</div></div>';
@@ -1058,19 +1068,33 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
 
   function renderEmployees() {
-    const rows = state.employees.map(function (person) {
-      return '<tr data-employee="' + esc(person.id) + '"><td><span class="employee-cell">' + employeeDot(person) + '<span><strong>' + esc(person.name) + '</strong><br><span class="muted">' + esc(person.role) + '</span></span></span></td><td>' + esc(person.department) + '</td><td><span class="status-badge">' + esc(person.status) + '</span></td><td>' + esc(person.provider || "Not configured") + '<br><span class="muted">' + esc(person.model || person.tier + " model") + '</span></td></tr>';
+    const departments = Array.from(new Set(state.employees.map(function (person) { return person.department; })));
+    const filter = departments.includes(state.employeeFilter) ? state.employeeFilter : "All";
+    const people = state.employees.filter(function (person) { return filter === "All" || person.department === filter; });
+    const working = state.employees.filter(function (person) { return ["Working", "Meeting", "Speaking"].includes(person.status); }).length;
+    const routed = state.employees.filter(function (person) { return person.provider; }).length;
+    const chips = ["All"].concat(departments).map(function (dept) { return '<button class="filter-chip ' + (filter === dept ? "active" : "") + '" data-employee-filter="' + esc(dept) + '">' + (dept === "All" ? ui("Tümü", "All") : esc(dept)) + '</button>'; }).join("");
+    const cards = people.map(function (person) {
+      return '<button class="emp-card" type="button" data-employee="' + esc(person.id) + '" style="--dept:' + esc(getDepartmentColor(person.department)) + '"><span class="emp-card-top">' + employeeDot(person, "emp-avatar") + statusPill(person) + '</span><strong>' + esc(person.name) + '</strong><span class="emp-role">' + esc(person.role) + '</span><span class="emp-dept"><i></i>' + esc(person.department) + '</span><span class="emp-route"><span>' + esc(person.provider || "Not configured") + '</span><span>' + esc(person.model || person.tier + " model") + '</span></span></button>';
     }).join("");
-    return '<div class="page">' + pageHeader("Employees", "What an employee may do comes from capabilities and permissions — never from their title.") + '<div class="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>NOW</th><th>MODEL ROUTE</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+    return '<div class="page studio-page employees-page">' + studioHero(ui("EKİP", "TEAM"), "Employees", "What an employee may do comes from capabilities and permissions — never from their title.", studioStat(ui("Toplam", "Total"), state.employees.length) + studioStat(ui("Çalışıyor", "Active now"), working, working ? "ok" : "") + studioStat(ui("Departman", "Departments"), departments.length) + studioStat(ui("Model rotası", "Model routes"), routed + ' / ' + state.employees.length, routed === state.employees.length ? "ok" : "warn")) + '<div class="studio-toolbar"><div class="integration-filters">' + chips + '</div><span class="studio-count">' + people.length + ' ' + ui("çalışan", "employees") + '</span></div><div class="emp-grid">' + cards + '</div></div>';
   }
+
 
   function renderDepartments() {
     const deptNames = Array.from(new Set(state.employees.map(function (person) { return person.department; })));
-    return '<div class="page">' + pageHeader("Departments", "Departments group employees and their capabilities. Each one has a home in the office.") + '<div class="card-grid">' + deptNames.map(function (dept) {
+    const countOf = function (dept) { return state.employees.filter(function (person) { return person.department === dept; }).length; };
+    const working = state.employees.filter(function (person) { return ["Working", "Meeting", "Speaking"].includes(person.status); }).length;
+    const largest = deptNames.slice().sort(function (a, b) { return countOf(b) - countOf(a); })[0] || "—";
+    const cards = deptNames.map(function (dept) {
       const members = state.employees.filter(function (person) { return person.department === dept; });
-      return '<article class="card"><p class="eyebrow">' + esc(members.length) + ' EMPLOYEE' + (members.length === 1 ? "" : "S") + '</p><h3>' + esc(dept) + '</h3><p>Office area: ' + esc(dept === "Software Development" ? "Development" : dept === "Growth & Marketing" ? "Social desk" : dept) + '</p><div class="card-meta">' + members.map(function (person) { return '<button class="filter-chip" data-employee="' + esc(person.id) + '">' + esc(person.name) + '</button>'; }).join("") + '</div></article>';
-    }).join("") + '</div></div>';
+      const active = members.filter(function (person) { return ["Working", "Meeting", "Speaking"].includes(person.status); }).length;
+      const area = dept === "Software Development" ? "Development" : dept === "Growth & Marketing" ? "Social desk" : dept;
+      return '<article class="dept-card" style="--dept:' + esc(getDepartmentColor(dept)) + '"><header class="dept-head"><span class="dept-swatch"></span><div><h3>' + esc(dept) + '</h3><span>Office area: ' + esc(area) + '</span></div><span class="dept-count">' + members.length + '</span></header><div class="dept-meter"><i style="width:' + (members.length ? Math.round(active / members.length * 100) : 0) + '%"></i></div><div class="dept-meter-label"><span>' + active + ' ' + ui("aktif", "active") + '</span><span>' + (members.length - active) + ' ' + ui("müsait", "available") + '</span></div><div class="dept-members">' + members.map(function (person) { return '<button class="dept-member" type="button" data-employee="' + esc(person.id) + '">' + employeeDot(person) + '<span class="dept-member-copy"><strong>' + esc(person.name) + '</strong><span>' + esc(person.role) + '</span></span><span class="studio-dot ' + statusTone(person.status) + '" title="' + esc(person.status) + '"></span></button>'; }).join("") + '</div></article>';
+    }).join("");
+    return '<div class="page studio-page departments-page">' + studioHero(ui("ORGANİZASYON", "ORGANIZATION"), "Departments", "Departments group employees and their capabilities. Each one has a home in the office.", studioStat(ui("Departman", "Departments"), deptNames.length) + studioStat(ui("Çalışan", "Employees"), state.employees.length) + studioStat(ui("Çalışıyor", "Active now"), working, working ? "ok" : "") + studioStat(ui("En büyük ekip", "Largest team"), esc(largest))) + '<div class="dept-grid">' + cards + '</div></div>';
   }
+
 
   function renderEmployeeChat(person) {
     const messages = Array.isArray(state.directMessages[person.id]) ? state.directMessages[person.id] : [];
@@ -1254,11 +1278,25 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   function renderUsage() {
     const days = state.usageDays || 30;
-    const calls = (state.modelUsage || []).filter(call => new Date(call.time).getTime() >= Date.now() - days * 86400000);
+    const now = Date.now();
+    const calls = (state.modelUsage || []).filter(call => new Date(call.time).getTime() >= now - days * 86400000);
     const tokens = calls.reduce((sum,call) => sum + usageTokens(call.usage), 0);
-    const byEmployee = state.employees.map(person => { const own = calls.filter(c=>c.employeeId === person.id); return '<div class="setting-row"><span>' + esc(person.name) + '</span><span>' + own.length + ' ' + ui("istek", "calls") + ' · ' + own.reduce((sum,c)=>sum+usageTokens(c.usage),0).toLocaleString(studioLocale()) + ' tokens</span></div>'; }).join("");
-    return '<div class="page">' + pageHeader("Usage", ui("Sağlayıcının başarılı yanıtlarda bildirdiği token kullanımı. Para tutarı veya kredi tahmini yapılmaz; başarısız istekler sağlayıcıda ücretlenmiş olabilir.", "Token usage reported by successful provider responses. No price or credit estimates; failed requests may still be billed by the provider.")) + '<div class="filter-row">' + [7,30,90].map(value => '<button class="filter-chip ' + (days === value ? 'active' : '') + '" data-report-days="' + value + '" data-report="usage">' + value + ' ' + ui("gün", "days") + '</button>').join("") + '</div><div class="metric-grid"><div class="metric"><div class="metric-label">' + ui("MODEL İSTEKLERİ", "MODEL CALLS") + '</div><div class="metric-value">' + calls.length + '</div></div><div class="metric"><div class="metric-label">TOKENS</div><div class="metric-value">' + tokens.toLocaleString(studioLocale()) + '</div></div></div><section class="card">' + byEmployee + '</section></div>';
+    const fmt = value => Number(value).toLocaleString(studioLocale());
+    const bucketCount = days === 90 ? 30 : days, bucketSize = days / bucketCount;
+    const buckets = Array.from({length: bucketCount}, () => 0);
+    calls.forEach(call => { const age = (now - new Date(call.time).getTime()) / 86400000; const index = bucketCount - 1 - Math.min(bucketCount - 1, Math.floor(age / bucketSize)); buckets[index] += usageTokens(call.usage); });
+    const peak = Math.max(1, ...buckets);
+    const chart = '<div class="usage-chart">' + buckets.map(value => '<span class="usage-bar' + (value ? '' : ' empty') + '" style="height:' + Math.max(3, Math.round(value / peak * 100)) + '%" title="' + fmt(value) + ' tokens"></span>').join("") + '</div><div class="usage-axis"><span>' + days + ' ' + ui("gün önce", "days ago") + '</span><span>' + ui("Bugün", "Today") + '</span></div>';
+    const people = state.employees.map(person => { const own = calls.filter(c => c.employeeId === person.id); return {person, calls: own.length, tokens: own.reduce((sum,c) => sum + usageTokens(c.usage), 0)}; }).sort((a, b) => b.tokens - a.tokens || b.calls - a.calls);
+    const topTokens = Math.max(1, ...people.map(row => row.tokens));
+    const byEmployee = people.map(row => '<div class="usage-row">' + employeeDot(row.person) + '<div class="usage-row-copy"><strong>' + esc(row.person.name) + '</strong><span>' + esc(row.person.role) + '</span></div><div class="usage-row-bar"><i style="width:' + (row.tokens ? Math.max(2, Math.round(row.tokens / topTokens * 100)) : 0) + '%"></i></div><div class="usage-row-num"><strong>' + fmt(row.tokens) + '</strong><span>' + row.calls + ' ' + ui("istek", "calls") + '</span></div></div>').join("");
+    const models = {};
+    calls.forEach(call => { const key = (call.provider || "—") + " · " + (call.model || "—"); models[key] = (models[key] || 0) + usageTokens(call.usage); });
+    const modelRows = Object.keys(models).sort((a, b) => models[b] - models[a]).map(key => '<div class="usage-model"><span>' + esc(key) + '</span><strong>' + fmt(models[key]) + '</strong></div>').join("") || '<div class="usage-model muted-row"><span>' + ui("Henüz model isteği yok.", "No model calls yet.") + '</span></div>';
+    const range = '<div class="set-segment">' + [7,30,90].map(value => '<label class="' + (days === value ? 'active' : '') + '" data-report-days="' + value + '" data-report="usage">' + value + ' ' + ui("gün", "days") + '</label>').join("") + '</div>';
+    return '<div class="page studio-page usage-page">' + studioHero(ui("TÜKETİM", "CONSUMPTION"), "Usage", ui("Sağlayıcının başarılı yanıtlarda bildirdiği token kullanımı. Para tutarı veya kredi tahmini yapılmaz; başarısız istekler sağlayıcıda ücretlenmiş olabilir.", "Token usage reported by successful provider responses. No price or credit estimates; failed requests may still be billed by the provider."), studioStat(ui("Model istekleri", "Model calls"), fmt(calls.length)) + studioStat("Tokens", fmt(tokens)) + studioStat(ui("İstek başına", "Per call"), fmt(calls.length ? Math.round(tokens / calls.length) : 0)) + studioStat(ui("Aktif çalışan", "Active employees"), people.filter(row => row.calls).length + ' / ' + state.employees.length), range) + settingsGroup(ui("Günlük token", "Daily tokens"), ui("Seçili dönemdeki token kullanımı.", "Token usage across the selected period."), chart, "", "usage-chart-card") + '<div class="usage-columns">' + settingsGroup(ui("Çalışanlara göre", "By employee"), "", byEmployee) + settingsGroup(ui("Modellere göre", "By model"), "", modelRows) + '</div></div>';
   }
+
 
 
   const SETTINGS_TABS = ["General", "Language & market", "Brand", "Autonomy & policies", "Keys", "Budgets", "Plan", "Emergency stop"];
@@ -1332,7 +1370,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     } else {
       content = '<section class="set-emergency ' + (state.emergency ? "stopped" : "") + '"><div class="set-emergency-icon">' + settingsIcon("Emergency stop") + '</div><div class="set-emergency-copy"><span class="set-kicker">Current state</span><h2>' + (state.emergency ? "Stopped" : "Running") + '</h2><p>Blocks new model tasks and connected app actions. An action already sent to a provider cannot be recalled. Workflow schedules remain drafts.</p></div><div class="set-emergency-actions">' + (state.emergency ? '<button class="button" data-action="resume-work">Resume work</button>' : '<button class="button danger" data-action="stop-all">Stop all</button>') + '</div></section>';
     }
-    return '<div class="page settings-page">' + hero + '<nav class="set-tabs" aria-label="Settings">' + tabs + '</nav><div class="set-content">' + content + '</div></div>';
+    return '<div class="page studio-page settings-page">' + hero + '<nav class="set-tabs" aria-label="Settings">' + tabs + '</nav><div class="set-content">' + content + '</div></div>';
   }
 
 
@@ -1374,6 +1412,18 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       const activeWorkspace = (state.workspaces || []).find(function (workspace) { return workspace.id === state.activeWorkspaceId; });
       const label = workspaceSwitch.querySelector(".workspace-switch-name");
       if (label) label.textContent = (activeWorkspace && activeWorkspace.name) || (state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio";
+    }
+    const crumb = document.getElementById("topbar-crumb");
+    if (crumb) {
+      const navItem = document.querySelector('.nav-item[data-page="' + (state.currentPage === "employee" ? "employees" : state.currentPage) + '"]');
+      crumb.textContent = navItem ? navItem.getAttribute("aria-label") || "" : "";
+    }
+    const workspaceMark = document.getElementById("workspace-mark");
+    if (workspaceMark) {
+      const logo = state.settings.workspaceLogo;
+      const name = workspaceSwitch?.querySelector(".workspace-switch-name")?.textContent || "C";
+      workspaceMark.innerHTML = logo ? '<img src="' + esc(logo) + '" alt="">' : esc(name.trim().charAt(0).toUpperCase() || "C");
+      workspaceMark.classList.toggle("has-logo", Boolean(logo));
     }
     renderWorkspaceMenu();
     if (accountButton) {
@@ -1858,7 +1908,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   function employeeByRow(target) {
-    const item = target.closest("tr[data-employee], .team-person[data-employee], .office-person[data-employee], .card button[data-employee]:not([data-action])");
+    const item = target.closest("tr[data-employee], .team-person[data-employee], .office-person[data-employee], .card button[data-employee]:not([data-action]), .emp-card[data-employee], .dept-member[data-employee]");
     if (!item) return null;
     return employee(item.dataset.employee);
   }
@@ -2036,6 +2086,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode; render(); return; }
     const employeeProfileTab = target.closest("[data-employee-profile-tab]");
     if (employeeProfileTab) { state.employeeProfileTab = employeeProfileTab.dataset.employeeProfileTab; render(); return; }
+    const employeeFilter = target.closest("[data-employee-filter]");
+    if (employeeFilter) { state.employeeFilter = employeeFilter.dataset.employeeFilter; render(); return; }
     const settingsTab = target.closest("[data-settings-tab]");
     if (settingsTab) { state.settingsTab = settingsTab.dataset.settingsTab; render(); return; }
     const autonomy = target.closest("[data-autonomy]");
