@@ -1,5 +1,5 @@
 import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens } from "./team-plan.js";
-import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setOffice3DVisible } from "./office3d.js";
+import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setDepartmentColors, setOffice3DVisible } from "./office3d.js";
 import { createWorkspaceStore } from "./workspace-store.js";
 import { createRuntimeClient } from "./runtime-client.js";
 import { recoverAsCopies } from "./workspace-recovery.js";
@@ -814,7 +814,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   function renderTeamCard() {
     const rows = state.employees.map(function (person) {
-      const color = getDepartmentColor(person.department);
+      const color = departmentColor(person.department);
       const description = person.status === "Coffee" ? "getting coffee" : person.status === "Meeting" ? "in a meeting" : person.status === "Speaking" ? "speaking" : person.status === "Working" ? "on a task" : person.status === "Offline" ? "away" : "at their desk";
       return '<button class="team-person" data-employee="' + esc(person.id) + '" style="--department-color:' + color + '" title="' + esc(person.department) + '"><span class="team-color"></span><span class="team-person-copy"><span class="team-person-name">' + esc(person.name) + ' <span class="muted">' + esc(person.status) + '</span></span><span class="team-person-status">' + description + '</span></span></button>';
     }).join("");
@@ -827,31 +827,41 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     return '<label class="connection-mode"><input type="checkbox" data-use-connections ' + (state.useConnections ? 'checked' : '') + '><span>' + ui("Bağlı uygulamalarla işlem yap", "Work with connected apps") + '</span></label><small class="field-help">' + ui("Her dış işlem, ayrıntılarını onayladığında çalışır.", "Each external action runs after you approve its details.") + '</small>';
   }
 
+  const MANAGER_STARTERS = [
+    ["Plan", ["Uygulama planı", "App plan"], ["Yoga stüdyom için ders rezervasyon uygulaması planla", "Build a class booking app for my yoga studio"], '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],
+    ["Ads", ["İçerik ve reklam", "Content & ads"], ["Haftada üç Reels ve en fazla 5.000 TL bütçeli reklam planı hazırla", "Post three Reels a week and run ads, max 5,000 TL a week"], '<path d="M4 10v4a1 1 0 0 0 1 1h3l5 4V5L8 9H5a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
+    ["Research", ["Rakip araştırması", "Competitor research"], ["Beş ana rakibimizi ve fiyatlarını araştırmak için plan hazırla", "Research our five main competitors and compare their pricing"], '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'],
+    ["Report", ["Haftalık özet", "Weekly summary"], ["Her pazartesi 9’da geçen haftanın işlerini özetle", "Every Monday at 9, send me a summary of last week's work"], '<rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/>'],
+    ["Meeting", ["Ekip toplantısı", "Team meeting"], ["Lansman planı için ekip toplantısı çağır", "Call a team meeting about the launch plan"], '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 10 0v1M16 11a3 3 0 1 0 0-6M21 20v-1a5 5 0 0 0-4-4.9"/>'],
+    ["Break", ["Kahve molası", "Coffee break"], ["Kahve molası ver", "Take a coffee break"], '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3"/>']
+  ];
+
   function renderManagerPanel() {
     const isActivity = state.managerTab === "activity";
     const entries = state.goals.slice(0, 10).map(function (goal) {
       return '<article class="team-conversation"><div class="chat-you">' + esc(goal.title) + '</div><div class="team-manager-reply"><strong>' + ui("Yönetici", "Manager") + '</strong><p>' + esc(goal.summary) + '</p></div>' + renderPlanCard(goal) + '</article>';
     }).join("");
-    const suggestions = [
-      "Build a class booking app for my yoga studio",
-      "Post three Reels a week and run ads, max 5,000 TL a week",
-      "Research our five main competitors and compare their pricing",
-      "Every Monday at 9, send me a summary of last week's work",
-      "Call a team meeting about the launch plan",
-      "Take a coffee break"
-    ].map(function (text) { return '<button class="suggestion" data-suggestion="' + esc(text) + '">' + esc(text) + '</button>'; }).join("");
+    const starters = MANAGER_STARTERS.map(function (item) {
+      const text = ui(item[2][0], item[2][1]);
+      return '<button class="mgr-starter" type="button" data-suggestion="' + esc(text) + '"><span class="mgr-starter-icon"><svg viewBox="0 0 24 24" aria-hidden="true">' + item[3] + '</svg></span><span class="mgr-starter-copy"><strong>' + ui(item[1][0], item[1][1]) + '</strong><span>' + esc(text) + '</span></span><span class="mgr-starter-arrow" aria-hidden="true">›</span></button>';
+    }).join("");
+    const lead = state.employees[0];
+    const available = state.employees.filter(function (person) { return person.status === "Idle"; }).length;
     let body = "";
     if (isActivity) {
-      body = state.activity.length ? '<div class="activity-list">' + state.activity.filter(item => state.settings.showSystemEvents !== false || item.kind !== "system").map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<p class="chat-manager">Nothing has happened yet. The activity stream will appear here when the team starts work.</p>';
+      body = state.activity.length ? '<div class="activity-list">' + state.activity.filter(item => state.settings.showSystemEvents !== false || item.kind !== "system").map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<div class="mgr-empty"><strong>' + ui("Henüz etkinlik yok", "No activity yet") + '</strong><span>Nothing has happened yet. The activity stream will appear here when the team starts work.</span></div>';
     } else if (state.busyManager) {
-      body = '<p class="manager-intro">Manager is turning your outcome into a team plan…</p><p class="demo-note">Your prompt is being sent to the Manager’s configured provider.</p>';
+      body = '<div class="mgr-working"><span class="mgr-working-bar"><i></i></span><strong>' + ui("Plan hazırlanıyor", "Preparing the plan") + '</strong><span>Your prompt is being sent to the Manager’s configured provider.</span></div>';
     } else if (state.goals.length) {
       body = entries;
     } else {
-      body = '<p class="manager-intro">Tell the Manager the outcome you want. It plans the work and runs your team.</p><div class="try-label">TRY ASKING FOR</div><div class="suggestions">' + suggestions + '</div>';
+      body = '<div class="mgr-brief"><span class="set-kicker">' + ui("YENİ İŞ", "NEW BRIEF") + '</span><p>' + ui("Ne yapılmasını istediğini yaz; yönetici işi adımlara bölüp ekibe dağıtır.", "Write what you need done; the Manager splits it into steps and assigns the team.") + '</p></div><div class="mgr-starters-label">' + ui("Hızlı başlangıç", "Quick start") + '</div><div class="mgr-starters">' + starters + '</div>';
     }
-    return '<section class="manager-panel"><div class="panel-tabs"><button class="panel-tab ' + (!isActivity ? "active" : "") + '" data-manager-tab="manager">Manager</button><button class="panel-tab ' + (isActivity ? "active" : "") + '" data-manager-tab="activity">Activity</button><button class="manager-panel-close" type="button" data-action="toggle-manager-panel" aria-label="Close chat panel" title="Close chat panel">×</button></div><div class="manager-scroll">' + body + '</div>' + (!isActivity ? '<form class="manager-composer" id="manager-form"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div>' + connectionModeControl() + '</form>' : '') + '</section>';
+    const head = '<div class="mgr-head"><span class="mgr-avatar">' + (lead ? esc(lead.name.charAt(0)) : "M") + '<i class="' + (state.busyManager ? "busy" : "") + '"></i></span><div class="mgr-head-copy"><strong>' + ui("Yönetici", "Manager") + (lead ? ' · ' + esc(lead.name) : '') + '</strong><span>' + (state.busyManager ? ui("Plan hazırlıyor", "Planning") : available + ' ' + ui("çalışan müsait", "employees available")) + '</span></div><div class="set-segment mgr-tabs"><label class="' + (!isActivity ? "active" : "") + '" data-manager-tab="manager">' + ui("Brif", "Brief") + '</label><label class="' + (isActivity ? "active" : "") + '" data-manager-tab="activity">Activity</label></div><button class="manager-panel-close" type="button" data-action="toggle-manager-panel" aria-label="Close chat panel" title="Close chat panel">×</button></div>';
+    const composer = '<form class="manager-composer mgr-composer" id="manager-form"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><div class="mgr-composer-bar"><label class="mgr-connect' + (state.useConnections ? " on" : "") + '" title="' + ui("Her dış işlem, ayrıntılarını onayladığında çalışır.", "Each external action runs after you approve its details.") + '"><input type="checkbox" data-use-connections ' + (state.useConnections ? 'checked' : '') + '><span class="mgr-connect-switch"></span>' + ui("Bağlı uygulamalar", "Connected apps") + '</label><span class="mgr-hint">Enter · Shift+Enter</span><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">' + ui("Gönder", "Send") + ' <span aria-hidden="true">→</span></button></div></div></form>';
+    return '<section class="manager-panel mgr-panel">' + head + '<div class="manager-scroll">' + body + '</div>' + (!isActivity ? composer : '') + '</section>';
   }
+
 
   function renderOffice() {
     const working = state.employees.filter(function (person) { return ["Working", "Meeting", "Speaking"].includes(person.status); }).length;
@@ -870,7 +880,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       '<button type="button" data-action="rotate-map" aria-label="Rotate the office" title="Rotate the office"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button>' +
       '<button type="button" data-action="fit-map" aria-label="Fit the office to the screen" title="Fit the office to the screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>' +
       '<button type="button" data-action="team-toggle" aria-label="Show every name" title="Show every name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button></div>';
-    return '<div class="office-view' + (state.managerPanelOpen ? "" : " office-view--manager-collapsed") + '"><section class="office-stage">' + overview + '<div class="office-map-wrap"><div id="office-3d" class="office-3d" aria-label="Interactive 3D office"></div><div id="office-hover-card" class="office-hover-card hidden" role="tooltip"></div></div>' + renderTeamCard() + '<div class="scene-hint">Drag to move · Right-drag to rotate · Scroll to zoom</div>' + officeTools + sceneActions + activityBar + '<div class="office-options"><label><input type="checkbox" data-option="showNames" ' + (state.showNames ? "checked" : "") + '> Show every name</label><label><input type="checkbox" data-option="reduceMotion" ' + (state.reduceMotion ? "checked" : "") + '> Reduce motion</label></div>' + empty + panelReopen + '</section>' + panel + '</div>';
+    return '<div class="office-view' + (state.managerPanelOpen ? "" : " office-view--manager-collapsed") + '"><section class="office-stage">' + overview + '<div class="office-map-wrap"><div id="office-3d" class="office-3d" aria-label="Interactive 3D office"></div><div id="office-hover-card" class="office-hover-card hidden" role="tooltip"></div></div>' + renderTeamCard() + '<div class="scene-hint">Drag to move · Right-drag to rotate · Scroll to zoom</div>' + officeTools + activityBar + '<div class="office-dock">' + sceneActions + panelReopen + '</div><div class="office-options"><label><input type="checkbox" data-option="showNames" ' + (state.showNames ? "checked" : "") + '> Show every name</label><label><input type="checkbox" data-option="reduceMotion" ' + (state.reduceMotion ? "checked" : "") + '> Reduce motion</label></div>' + empty + '</section>' + panel + '</div>';
   }
 
   function renderManagerPage() {
@@ -1067,6 +1077,16 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
 
+  const DEPARTMENT_PALETTE = ["#e5484d", "#f76b15", "#f5b324", "#46a758", "#12a594", "#0091ff", "#3e63dd", "#8e4ec6", "#d6409f", "#a18072", "#8b8d98", "#5ec2e6"];
+  function departmentColor(dept) { setDepartmentColors(state.settings.departmentColors); return getDepartmentColor(dept); }
+  function setDepartmentColor(dept, color) {
+    const colors = Object.assign({}, state.settings.departmentColors);
+    if (color) colors[dept] = color; else delete colors[dept];
+    state.settings.departmentColors = colors;
+    setDepartmentColors(colors);
+    persist(); render();
+  }
+
   function renderEmployees() {
     const departments = Array.from(new Set(state.employees.map(function (person) { return person.department; })));
     const filter = departments.includes(state.employeeFilter) ? state.employeeFilter : "All";
@@ -1075,7 +1095,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const routed = state.employees.filter(function (person) { return person.provider; }).length;
     const chips = ["All"].concat(departments).map(function (dept) { return '<button class="filter-chip ' + (filter === dept ? "active" : "") + '" data-employee-filter="' + esc(dept) + '">' + (dept === "All" ? ui("Tümü", "All") : esc(dept)) + '</button>'; }).join("");
     const cards = people.map(function (person) {
-      return '<button class="emp-card" type="button" data-employee="' + esc(person.id) + '" style="--dept:' + esc(getDepartmentColor(person.department)) + '"><span class="emp-card-top">' + employeeDot(person, "emp-avatar") + statusPill(person) + '</span><strong>' + esc(person.name) + '</strong><span class="emp-role">' + esc(person.role) + '</span><span class="emp-dept"><i></i>' + esc(person.department) + '</span><span class="emp-route"><span>' + esc(person.provider || "Not configured") + '</span><span>' + esc(person.model || person.tier + " model") + '</span></span></button>';
+      return '<button class="emp-card" type="button" data-employee="' + esc(person.id) + '" style="--dept:' + esc(departmentColor(person.department)) + '"><span class="emp-card-top">' + employeeDot(person, "emp-avatar") + statusPill(person) + '</span><strong>' + esc(person.name) + '</strong><span class="emp-role">' + esc(person.role) + '</span><span class="emp-dept"><i></i>' + esc(person.department) + '</span><span class="emp-route"><span>' + esc(person.provider || "Not configured") + '</span><span>' + esc(person.model || person.tier + " model") + '</span></span></button>';
     }).join("");
     return '<div class="page studio-page employees-page">' + studioHero(ui("EKİP", "TEAM"), "Employees", "What an employee may do comes from capabilities and permissions — never from their title.", studioStat(ui("Toplam", "Total"), state.employees.length) + studioStat(ui("Çalışıyor", "Active now"), working, working ? "ok" : "") + studioStat(ui("Departman", "Departments"), departments.length) + studioStat(ui("Model rotası", "Model routes"), routed + ' / ' + state.employees.length, routed === state.employees.length ? "ok" : "warn")) + '<div class="studio-toolbar"><div class="integration-filters">' + chips + '</div><span class="studio-count">' + people.length + ' ' + ui("çalışan", "employees") + '</span></div><div class="emp-grid">' + cards + '</div></div>';
   }
@@ -1090,7 +1110,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       const members = state.employees.filter(function (person) { return person.department === dept; });
       const active = members.filter(function (person) { return ["Working", "Meeting", "Speaking"].includes(person.status); }).length;
       const area = dept === "Software Development" ? "Development" : dept === "Growth & Marketing" ? "Social desk" : dept;
-      return '<article class="dept-card" style="--dept:' + esc(getDepartmentColor(dept)) + '"><header class="dept-head"><span class="dept-swatch"></span><div><h3>' + esc(dept) + '</h3><span>Office area: ' + esc(area) + '</span></div><span class="dept-count">' + members.length + '</span></header><div class="dept-meter"><i style="width:' + (members.length ? Math.round(active / members.length * 100) : 0) + '%"></i></div><div class="dept-meter-label"><span>' + active + ' ' + ui("aktif", "active") + '</span><span>' + (members.length - active) + ' ' + ui("müsait", "available") + '</span></div><div class="dept-members">' + members.map(function (person) { return '<button class="dept-member" type="button" data-employee="' + esc(person.id) + '">' + employeeDot(person) + '<span class="dept-member-copy"><strong>' + esc(person.name) + '</strong><span>' + esc(person.role) + '</span></span><span class="studio-dot ' + statusTone(person.status) + '" title="' + esc(person.status) + '"></span></button>'; }).join("") + '</div></article>';
+      const color = departmentColor(dept);
+      const open = state.deptColorOpen === dept;
+      const palette = open ? '<div class="dept-palette">' + DEPARTMENT_PALETTE.map(function (hex) { return '<button class="dept-palette-swatch' + (hex.toLowerCase() === color.toLowerCase() ? " active" : "") + '" type="button" style="background:' + hex + '" data-dept-color="' + esc(dept) + '" data-color="' + hex + '" aria-label="' + hex + '"></button>'; }).join("") + '<label class="dept-palette-custom" title="' + ui("Özel renk", "Custom colour") + '"><input type="color" value="' + esc(color) + '" data-dept-color-input="' + esc(dept) + '"><span aria-hidden="true">+</span></label>' + (state.settings.departmentColors?.[dept] ? '<button class="dept-palette-reset" type="button" data-dept-color="' + esc(dept) + '" data-color="">' + ui("Sıfırla", "Reset") + '</button>' : '') + '</div>' : '';
+      return '<article class="dept-card' + (open ? " picking" : "") + '" style="--dept:' + esc(color) + '"><header class="dept-head"><button class="dept-swatch" type="button" data-dept-color-toggle="' + esc(dept) + '" aria-expanded="' + open + '" title="' + ui("Rengi değiştir", "Change colour") + '"><span></span></button><div><h3>' + esc(dept) + '</h3><span>Office area: ' + esc(area) + '</span></div><span class="dept-count">' + members.length + '</span></header>' + palette + '<div class="dept-meter"><i style="width:' + (members.length ? Math.round(active / members.length * 100) : 0) + '%"></i></div><div class="dept-meter-label"><span>' + active + ' ' + ui("aktif", "active") + '</span><span>' + (members.length - active) + ' ' + ui("müsait", "available") + '</span></div><div class="dept-members">' + members.map(function (person) { return '<button class="dept-member" type="button" data-employee="' + esc(person.id) + '">' + employeeDot(person) + '<span class="dept-member-copy"><strong>' + esc(person.name) + '</strong><span>' + esc(person.role) + '</span></span><span class="studio-dot ' + statusTone(person.status) + '" title="' + esc(person.status) + '"></span></button>'; }).join("") + '</div></article>';
     }).join("");
     return '<div class="page studio-page departments-page">' + studioHero(ui("ORGANİZASYON", "ORGANIZATION"), "Departments", "Departments group employees and their capabilities. Each one has a home in the office.", studioStat(ui("Departman", "Departments"), deptNames.length) + studioStat(ui("Çalışan", "Employees"), state.employees.length) + studioStat(ui("Çalışıyor", "Active now"), working, working ? "ok" : "") + studioStat(ui("En büyük ekip", "Largest team"), esc(largest))) + '<div class="dept-grid">' + cards + '</div></div>';
   }
@@ -1447,6 +1470,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (officeScene) {
       try {
         if (office3DFailure) throw office3DFailure;
+        setDepartmentColors(state.settings.departmentColors);
         mountOffice3D(officeScene, state.employees, {
           mapScale: state.mapScale,
           mapRotate: state.mapRotate,
@@ -1983,6 +2007,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       else if (name === "fit-map") { state.mapScale = 1.1; state.mapRotate = 0; render(); }
       else if (name === "team-toggle") { state.showNames = !state.showNames; render(); }
       else if (name === "toggle-team-list") { state.teamListOpen = !state.teamListOpen; render(); }
+      else if (name === "account-settings") { closeModal(); state.settingsTab = "General"; navTo("settings"); }
       else if (name === "toggle-manager-panel") { state.managerPanelOpen = !state.managerPanelOpen; render(); }
       else if (name === "back-employees") navTo("employees");
       else if (name === "refresh-actions") { refreshExternalActions(); return; }
@@ -2086,6 +2111,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode; render(); return; }
     const employeeProfileTab = target.closest("[data-employee-profile-tab]");
     if (employeeProfileTab) { state.employeeProfileTab = employeeProfileTab.dataset.employeeProfileTab; render(); return; }
+    const deptToggle = target.closest("[data-dept-color-toggle]");
+    if (deptToggle) { state.deptColorOpen = state.deptColorOpen === deptToggle.dataset.deptColorToggle ? "" : deptToggle.dataset.deptColorToggle; render(); return; }
+    const deptColor = target.closest("[data-dept-color]");
+    if (deptColor) { setDepartmentColor(deptColor.dataset.deptColor, deptColor.dataset.color); return; }
     const employeeFilter = target.closest("[data-employee-filter]");
     if (employeeFilter) { state.employeeFilter = employeeFilter.dataset.employeeFilter; render(); return; }
     const settingsTab = target.closest("[data-settings-tab]");
@@ -2101,7 +2130,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (target.closest("#notifications-button")) toast("No new notifications.");
     if (target.closest("#account-menu")) {
       if (cloudUser) {
-        showModal("Account", '<p class="page-subtitle">Signed in as <strong>' + esc(cloudUser.email || "") + '</strong></p><div class="setting-row"><span>Workspace sync</span><span>' + esc(cloudSyncStatus) + '</span></div><p class="field-help">Model provider keys stay in this browser tab until it closes.</p>', '<div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button danger" data-action="sign-out">Sign out</button></div>');
+        const workspaceName = (state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio";
+        const syncTone = cloudSyncStatus === "synced" ? "ok" : cloudSyncStatus === "error" || cloudSyncStatus === "conflict" ? "bad" : "warn";
+        const syncLabel = cloudSyncStatus === "synced" ? ui("Eşitlendi", "Synced") : cloudSyncStatus === "syncing" ? ui("Eşitleniyor", "Syncing") : cloudSyncStatus === "conflict" ? ui("Çakışma", "Conflict") : cloudSyncStatus === "error" ? ui("Hata", "Error") : esc(cloudSyncStatus);
+        showModal("Account", '<div class="account-card"><span class="account-avatar">' + esc((cloudUser.email || "?").charAt(0).toUpperCase()) + '</span><div class="account-copy"><strong>' + esc(cloudUser.email || "") + '</strong><span>' + ui("Oturum açık", "Signed in") + '</span></div><span class="set-chip">Owner</span></div><div class="account-rows"><div class="account-row"><span>' + ui("Çalışma alanı", "Workspace") + '</span><strong>' + esc(workspaceName) + '</strong></div><div class="account-row"><span>Workspace sync</span><strong class="account-state ' + syncTone + '"><i></i>' + syncLabel + '</strong></div><div class="account-row"><span>Model runtime</span><strong class="account-state ' + (state.apiOnline ? "ok" : "bad") + '"><i></i>' + (state.apiOnline ? ui("Hazır", "Ready") : ui("Çevrimdışı", "Offline")) + '</strong></div></div><p class="account-note">' + settingsIcon("Keys") + '<span>Model provider keys stay in this browser tab until it closes.</span></p>', '<div class="modal-actions account-actions"><button class="button" data-action="account-settings">' + ui("Ayarlar", "Settings") + '</button><button class="button danger" data-action="sign-out">' + ui("Çıkış yap", "Sign out") + '</button></div>', "account-modal");
       } else toast("Local demo profile.");
     }
     if (target.closest("#stop-all")) {
@@ -2129,7 +2161,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   });
 
   document.addEventListener("change", function (event) {
-    if (event.target.matches("[data-use-connections]")) { state.useConnections = event.target.checked; return; }
+    if (event.target.matches("[data-use-connections]")) { state.useConnections = event.target.checked; render(); return; }
+    if (event.target.matches("[data-dept-color-input]")) { setDepartmentColor(event.target.dataset.deptColorInput, event.target.value); return; }
     const input = event.target;
     if (input.matches("[data-interface-language]")) {
       window.codlyioI18n?.setLanguage(input.value);

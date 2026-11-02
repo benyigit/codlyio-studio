@@ -6,9 +6,34 @@ const DEPARTMENTS = [
   "Content", "Customer Support", "Operations", "Advertising", "Growth & Marketing", "Content studio"
 ];
 const DEPARTMENT_COLORS = ["#a394c5", "#839ab8", "#80a999", "#b5a36f", "#8194b8", "#b18491", "#a187a8", "#ad9277", "#849b84", "#ae8d70", "#aa8290", "#819ba5"];
+// Rooms that belong to a department show that department's colour beside their label.
+const ROOM_DEPARTMENTS = {
+  "Manager office": "Executive", "Reception": "Operations", "Engineering": "Software Development", "Server room": "Software Development",
+  "Product & Research": "Product", "Data & Analytics": "Data & Analytics", "Marketing": "Growth & Marketing", "Video studio": "Content",
+  "Social & content": "Content", "Support": "Customer Support", "Design studio": "Design"
+};
+let departmentOverrides = {};
 export function getDepartmentColor(department) {
+  if (departmentOverrides[department]) return departmentOverrides[department];
   const index = DEPARTMENTS.indexOf(department);
   return DEPARTMENT_COLORS[index < 0 ? 0 : index];
+}
+export function setDepartmentColors(colors) {
+  const next = {};
+  Object.entries(colors || {}).forEach(([department, color]) => { if (/^#[0-9a-f]{6}$/i.test(color)) next[department] = color; });
+  if (JSON.stringify(next) === JSON.stringify(departmentOverrides)) return;
+  departmentOverrides = next;
+  state.roomLabels.forEach(refreshRoomLabel);
+}
+function refreshRoomLabel(label) {
+  if (!label.element) return;
+  const department = ROOM_DEPARTMENTS[label.text];
+  label.element.classList.toggle("has-department", Boolean(department));
+  if (department) {
+    const color = getDepartmentColor(department);
+    label.element.style.setProperty("--department-color", color);
+    label.element.querySelector(".office-label-dot").style.backgroundColor = color;
+  }
 }
 const WORKER_GROUND = 0.08;
 const ZOOM_MIN = 0.62;
@@ -77,6 +102,7 @@ function ensureWorldLabelLayer(container) {
       const created = makeWorldLabel("room", label.text, label.color);
       label.element = created.element;
       label.copy = created.copy;
+      refreshRoomLabel(label);
     }
     if (label.element.parentElement !== state.labelLayer) state.labelLayer.appendChild(label.element);
   });
@@ -432,31 +458,31 @@ function updateWorkers(employees) {
   const counts = new Map();
   employees.forEach((person) => {
     const workerKey = DEPARTMENTS.includes(person.department) ? person.department : "Executive";
-    const index = DEPARTMENTS.indexOf(workerKey);
+    const departmentColor = getDepartmentColor(workerKey);
     const stationKey = officeStationKey(person);
     const count = counts.get(stationKey) || 0;
     counts.set(stationKey, count + 1);
     const seats = state.layout.stations.get(stationKey) || state.layout.stations.get("Executive");
     const seat = seats[count % seats.length];
     const home = new THREE.Vector3(seat.x, WORKER_GROUND, seat.z);
-    if (!state.workers.has(person.id)) state.workers.set(person.id, buildWorker(person, home, DEPARTMENT_COLORS[index]));
+    if (!state.workers.has(person.id)) state.workers.set(person.id, buildWorker(person, home, departmentColor));
     const worker = state.workers.get(person.id);
     worker.person = person;
     worker.department = workerKey;
     worker.status = person.status;
-    const departmentHsl = new THREE.Color(DEPARTMENT_COLORS[index]).getHSL({});
+    const departmentHsl = new THREE.Color(departmentColor).getHSL({});
     worker.shirt.color.setHSL(departmentHsl.h, 0.38, 0.62);
     worker.home.copy(home);
     worker.standingAtHome = seat.kind === "standing";
     worker.seatHeight = seat.height || WORKER_GROUND;
     if (!worker.nameLabel) {
-      const created = makeWorldLabel("employee", person.name, DEPARTMENT_COLORS[index]);
+      const created = makeWorldLabel("employee", person.name, departmentColor);
       worker.nameLabel = created.element;
       worker.nameLabelCopy = created.copy;
       state.labelLayer?.appendChild(worker.nameLabel);
     }
-    worker.nameLabel.style.setProperty("--department-color", DEPARTMENT_COLORS[index]);
-    worker.nameLabel.querySelector(".office-label-dot").style.backgroundColor = DEPARTMENT_COLORS[index];
+    worker.nameLabel.style.setProperty("--department-color", departmentColor);
+    worker.nameLabel.querySelector(".office-label-dot").style.backgroundColor = departmentColor;
     worker.wanderBounds = { minX: home.x - 2, maxX: home.x + 2, minZ: home.z - 2, maxZ: home.z + 2 };
     worker.selectionRing.visible = person.id === state.selectedEmployee;
     worker.cup.visible = person.status === "Coffee";
@@ -770,7 +796,7 @@ export function mountOfficeFallback(container, employees, options = {}, onSelect
     const people = peopleByDepartment.get(department);
     const room = document.createElement("article");
     room.className = "office-fallback-room";
-    room.style.setProperty("--department-color", DEPARTMENT_COLORS[index]);
+    room.style.setProperty("--department-color", getDepartmentColor(department));
 
     const roomHeading = document.createElement("div");
     roomHeading.className = "office-fallback-room-heading";
