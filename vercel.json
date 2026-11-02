@@ -7,9 +7,21 @@
   "routes": [
     {
       "src": "^/$",
-      "has": [{ "type": "host", "value": "studio.codlyio.com" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "studio.codlyio.com"
+        }
+      ],
       "dest": "/office"
     },
-    { "handle": "filesystem" }
-  ]
+    {
+      "handle": "filesystem"
+    }
+  ],
+  "functions": {
+    "api/chat.js": {
+      "maxDuration": 60
+    }
+  }
 }

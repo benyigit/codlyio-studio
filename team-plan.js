@@ -1,0 +1,21 @@
+export function parseTeamPlan(rawText, employees, id = crypto.randomUUID()) {
+  const raw=String(rawText||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+  let plan;try {plan=JSON.parse(raw);}catch {try {plan=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));}catch {throw new Error('Manager did not return a readable plan. Please try again.');}}
+  if(!Array.isArray(plan?.tasks) || !plan.tasks.length || plan.tasks.length>16) throw new Error('The plan must contain between 1 and 16 tasks.');
+  const tasks=plan.tasks.map((item,index)=>{
+    const assignee=String(item.assigneeId || item.assignee || '').trim().toLowerCase();
+    const person=employees.find(p=>p.id.toLowerCase()===assignee || p.name.toLowerCase()===assignee);
+    if(!person || !String(item.title||'').trim()) throw new Error('Every step needs a title and an existing employee.');
+    const dependencies=item.dependsOn === undefined ? (index?[index]:[]) : item.dependsOn;
+    if(!Array.isArray(dependencies) || dependencies.some(n=>!Number.isInteger(n) || n<1 || n>index)) throw new Error('Task dependencies must refer to earlier steps.');
+    return {id:'task-'+id+'-'+index,title:String(item.title).trim().slice(0,240),deliverable:String(item.deliverable||item.title).slice(0,1200),assigneeId:person.id,assignee:person.name,department:person.department,dependsOn:[...new Set(dependencies)].map(n=>'task-'+id+'-'+(n-1)),status:'Planned',output:'',error:''};
+  });
+  return {summary:String(plan.summary||'').slice(0,1600),tasks};
+}
+export function unfinishedDependencies(task, tasks) { return (task.dependsOn || []).filter(id=>!tasks.some(t=>t.id===id && t.status==='Done')); }
+export function completedOutputs(state) {
+  return (state.tasks||[]).filter(task=>task.status==='Done' && task.output);
+}
+export function usageTokens(usage) {
+  return Number(usage?.total_tokens ?? usage?.totalTokenCount ?? (Number(usage?.input_tokens||0)+Number(usage?.output_tokens||0))) || 0;
+}

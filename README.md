@@ -1,6 +1,6 @@
 # Codlyio Studio
 
-Codlyio Studio, yapay zekâ çalışanlarını tek bir çalışma alanında organize etmeyi hedefleyen bağımsız bir üründür. Ana sayfa ürünü tanıtır; `/office` rotası etkileşimli çalışma alanını açar. Bu ilk yerel dikey dilim Office akışını gerçek model çağrılarıyla bağlar: kullanıcı hedef verir, Manager plan hazırlar, kullanıcı planı çalıştırır ve her görev atanmış çalışanın model rotasında yürür. LyngL kaynak kodu veya görsel dosyaları kullanılmaz.
+Codlyio Studio, yapay zekâ çalışanlarını tek bir çalışma alanında organize etmeyi hedefleyen bağımsız bir üründür. Ana sayfa ürünü tanıtır; `/office` rotası etkileşimli çalışma alanını açar. Office akışı yerel veya Vercel üzerindeki kimliği doğrulanmış model runtime ile çalışır: kullanıcı hedef verir, Manager plan hazırlar, kullanıcı planı çalıştırır ve her görev atanmış çalışanın model rotasında yürür. LyngL kaynak kodu veya görsel dosyaları kullanılmaz.
 
 ## Yerel olarak başlatma
 
@@ -26,9 +26,11 @@ Codlyio Studio, yapay zekâ çalışanlarını tek bir çalışma alanında orga
 
 ## Vercel dağıtımı
 
-`vercel.json`, Vercel'i statik dağıtım moduna alır ve `npm run build` ile `/` tanıtım sayfası ile `/office` arayüzünü `dist/` içine hazırlar. Supabase Auth'ı web dağıtımında açmak için Vercel Project Settings → Environment Variables bölümünde `CODLY_SUPABASE_URL` ve `CODLY_SUPABASE_PUBLISHABLE_KEY` değişkenlerini Preview ve Production ortamlarına ekleyin. `/api/config` bu iki istemci ayarını uygulamaya verir.
+`vercel.json`, statik arayüz ve Node.js API işlevlerini birlikte yayınlar; `npm run build` ile `/` tanıtım sayfası ile `/office` arayüzünü `dist/` içine hazırlar. Supabase Auth'ı web dağıtımında açmak için Vercel Project Settings → Environment Variables bölümünde `CODLY_SUPABASE_URL` ve `CODLY_SUPABASE_PUBLISHABLE_KEY` değişkenlerini Preview ve Production ortamlarına ekleyin. `/api/config` bu iki istemci ayarını uygulamaya verir.
 
-Model isteklerini çalıştıran `/api/chat` ve model rotalarını yöneten runtime şu an yalnızca `npm start` ile yerel makinede çalışır. Vercel'de arayüz yayınlanır; ortak, uzaktan erişilebilir model runtime'ı için Hetzner dağıtımı ayrıca tamamlanmalıdır.
+`/api/health`, `/api/routes` ve `/api/chat` Vercel işlevleri olarak yayınlanır. Model ve rota istekleri Supabase oturumunu sunucuda doğrular, çalışma alanının kullanıcıya ait olduğunu kontrol eder. Bulutta resmi OpenAI, Anthropic, Gemini ve OpenRouter uç noktaları kullanılabilir. Yerel Ollama/LM Studio ve özel uç noktalar `npm start` ile kullanılabilir.
+
+Model anahtarları yalnızca açık sekmenin belleğindedir; hesabın snapshot'ına, localStorage veya sunucu diskine kaydedilmez. Her model isteğinde HTTPS üzerinden runtime'a ve seçilen sağlayıcıya iletilir. Sayfa yenilenince model anahtarlarının tekrar girilmesi gerekir. Bu tercih Vercel süreçleri arasında güvensiz ortak anahtar belleği kullanımını önler.
 
 ## Bu dilimde çalışanlar
 
@@ -62,21 +64,43 @@ Model isteklerini çalıştıran `/api/chat` ve model rotalarını yöneten runt
    Ardından `npm start` çalıştırın. İşletim sistemi ortam değişkenleri varsa `.env.local` değerlerinden önce gelir. `service_role` veya başka bir gizli sunucu anahtarını bu değişkenlere koymayın. Anahtarları kaynak koda eklemeyin.
 5. Sayfayı yenileyip hesap oluşturun veya giriş yapın. İlk girişte bu tarayıcıdaki mevcut Office kaydı hesabın workspace'ine aktarılır; başka cihazda aynı hesapla girince bulut snapshot'ı yüklenir.
 
-Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve böyle bir çakışmada sayfayı yenilemenizi ister. Model sağlayıcı API key'leri eşitlenmez; her cihazın yerel runtime'ında ayrıca tanımlanır ve süreç kapanınca silinir. Bu aşama hesap başına özel bir workspace sağlar; ekip daveti ve birden fazla kullanıcının aynı workspace'e katılması sonraki adımdır.
+Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve çakışmada yerel taslağı kullanıcıya özel kurtarma kaydında korur. “İki sürümü de koruyarak eşitle” eylemi uzaktaki veriyi korur, farklı yerel değişiklikleri yeni kurtarılan çalışma alanına kopyalar. Model sağlayıcı anahtarları eşitlenmez; açık sekmede yeniden tanımlanır. Bu aşama hesap başına özel bir workspace sağlar; ekip daveti ve birden fazla kullanıcının aynı workspace'e katılması sonraki adımdır.
 
-Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu adapter içinde tutulur. Workspace verisi PostgreSQL `jsonb` snapshot'ında saklanır. Hetzner'a geçerken aynı tabloyu PostgreSQL üzerinde taşıyıp adapter'ı oturum doğrulayan kendi API'nize yönlendirebiliriz. Şu anki Node runtime yalnızca yerel makinede dinler; Hetzner dağıtımı ve uzaktan güvenli runtime erişimi bu dilimde açılmadı.
+Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu adapter içinde tutulur. Workspace verisi PostgreSQL `jsonb` snapshot'ında saklanır. Hetzner'a geçerken aynı tabloyu PostgreSQL üzerinde taşıyıp adapter'ı oturum doğrulayan kendi API'nize yönlendirebiliriz. Geliştirme sunucusu yalnızca localhost üzerinde dinler; canlı runtime Vercel API işlevlerinde çalışır.
 
 ## Veri ve güvenlik sınırı
 
-- API key'ler tarayıcıya ya da workspace snapshot'ına kaydedilmez; yerel Node.js sürecinin belleğinde tutulur ve süreç kapanınca silinir.
+- API key değerleri yalnızca sekmenin belleğinde bulunur; kalıcı tarayıcı depolaması ve workspace snapshot'ına yazılmaz. Oturumdan çıkınca temizlenir. Çalışma alanları ve kullanıcılar aynı anahtar belleğini paylaşmaz.
 - Supabase etkin değilse provider/model/endpoint ayarları, görev kayıtları ve DM geçmişleri tarayıcının `localStorage` alanında kalır. Supabase etkinse hassas anahtar alanları çıkarılmış workspace snapshot'ı kullanıcı hesabına eşitlenir; localStorage çevrimdışı önbellek görevi görür.
-- Bulut provider seçildiğinde görev prompt'u, çalışan talimatları ve önceki ekip çıktıları seçilen provider'a gönderilir. İstek sağlayıcıya doğrudan gider.
+- Bulut provider seçildiğinde görev prompt'u, çalışan talimatları ve önceki ekip çıktıları seçilen provider'a gönderilir. İstek oturumu doğrulayan runtime üzerinden sağlayıcıya gider.
 - Ollama/LM Studio seçildiğinde istek girilen model sunucusuna gider.
-- Bu prototipin model runtime API'si `127.0.0.1` üzerinde dinler. Kalıcı şifreli anahtar kasası, ekip üyeliği/davetleri ve Hetzner dağıtımı henüz yoktur.
-- Node runtime'ı ana bilgisayar üzerinde çalıştırın. Henüz sandbox, dosya sistemi aracı, shell aracı, OAuth veya harici entegrasyon bağlı değildir.
+- Yerel model runtime API'si `127.0.0.1` üzerinde dinler; canlı model runtime Vercel'dedir. Kalıcı şifreli anahtar kasası, ekip üyeliği/davetleri ve Hetzner dağıtımı henüz yoktur.
+- Node runtime'ı ana bilgisayar üzerinde çalıştırın. Sandbox, dosya sistemi aracı ve shell aracı henüz yoktur. OAuth bağlantıları aşağıdaki Composio yapılandırmasıyla açılır; dış araç yürütme döngüsü bu sürümde etkin değildir.
 
 ## Henüz uygulanmayan ürün kapsamı
 
-Ekip üyeliği ve davetleri, web uygulamasının Hetzner'da güvenli dağıtımı, macOS/Windows paketleri, kalıcı şifreli secret saklama, eşzamanlı ajan yürütmesi, araç kullanımı, GitHub ve izole kod çalıştırma, onay kuyruğu, çalışan belleği, artifact depolama, gerçek zamanlayıcı, entegrasyonlar, bütçe ve token maliyeti raporlaması.
+Ekip üyeliği/davetleri, macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, harici araç yürütme, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
+
+Plan onayı gerçek hedefleri başlatır. Çıktılar tamamlanan görevlerden listelenir ve indirilebilir. Kullanım başarılı sağlayıcı yanıtlarındaki token sayılarını gösterir; başarısız isteklerin sağlayıcıda maliyeti olabilir. USD sınırları kaydedilir; kesin maliyet doğrulanamadığı için herhangi bir parasal sınır varken model istekleri hem istemcide hem sunucuda engellenir. Sınırsız kullanım için bütçe alanlarını boş bırakın.
+
+## Composio kurulumu
+
+Vercel ortam değişkenleri (yalnızca sunucuda):
+
+- `COMPOSIO_API_KEY`: Composio proje anahtarı.
+- `COMPOSIO_AUTH_CONFIGS`: Uygulama görünen adlarını Composio auth config kimliklerine eşleyen JSON. Örnek: `{"Gmail":"ac_...","Google Calendar":"ac_...","GitHub":"ac_..."}`.
+
+Composio dashboard'da ilgili toolkits için auth config oluşturun. Entegrasyonlar ekranında bağlantıyı başlatın, Composio izin ekranını tamamlayın ve “Bağlantıları yenile”ye basın. Bağlantı kimliği sunucuda Supabase kullanıcı kimliği ve çalışma alanından türetilir; istemci başka bir kullanıcı kimliği seçemez. Uygulamaya yalnızca bağlantı adı/durumu döner, OAuth token'ları dönmez. Bağlantı kurmak araçların otomatik çalıştırılmasına izin vermez.
+
+Kullanılan resmi API: [Connect Link](https://docs.composio.dev/reference/api-reference/connected-accounts/postConnectedAccountsLink), [hesap listesi](https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts). Canlı Composio hesabı ve anahtarı sağlanmadığından gerçek OAuth turu bu sürümde doğrulanmadı.
+
+## Testler
+
+- `npm test`: çalışma alanı/hesap izolasyonu, durdurma, bağımlılıklar, kayıt kurtarma, Composio sözleşmeleri, yetkilendirme, bütçe engeli, model protokolleri ve hesap kurtarma adaptörü.
+- `npm run check:office`: mevcut ofis yerleşimi ve yürüme rotaları. Ofis tasarım dosyaları bu düzeltmelerde değiştirilmedi.
+- `npm run build`: dağıtım çıktısı.
+- `npm run test:ui`: 14329 portunda yerel, deterministik test arayüzü. Gerçek model çağrısı veya e-posta göndermez. Bu fixture üretime kopyalanmaz.
+
+Supabase redirect listesinde `https://studio.codlyio.com/office` bulunmalıdır; giriş ekranı şifre sıfırlama ve doğrulama e-postasını yeniden gönderme akışlarını destekler.
 
 Onaylanan kapsam ve mimari kararlar için [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md), LyngL ekran incelemesi için [LYNGL_RESEARCH.md](LYNGL_RESEARCH.md) dosyasına bakın.

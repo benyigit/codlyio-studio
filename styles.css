@@ -715,3 +715,40 @@ td, .setting-row, .meeting-participant { border-color: var(--line); color: #4148
 .office-label-layer .office-world-label { background: #faf7efee; color: #736c5f; border-color: #e1d9c955; box-shadow: 0 1px 4px #584e3610; backdrop-filter: none; }
 .office-label-layer .office-world-label.room { min-height: 18px; padding: 0 8px; font-size: 8px; font-weight: 600; letter-spacing: .035em; text-transform: uppercase; }
 .office-label-layer .office-world-label.room .office-label-dot { display: none; }
+
+/* Team planning UI only. The office scene, camera and geometry are unchanged. */
+.team-conversation { margin: 0 0 24px; }
+.team-manager-reply { padding: 20px 2px 12px; font-size: 13px; line-height: 1.65; }
+.team-manager-reply p { margin: 8px 0; white-space: pre-wrap; }
+.team-plan-card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--panel); color: var(--text); margin-bottom: 18px; }
+.team-plan-card header { padding: 18px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.team-plan-kicker { font-size: 10px; letter-spacing: .1em; margin-right: auto; color: var(--muted); }
+.team-plan-card h3 { width: 100%; font-size: 21px; line-height: 1.35; margin: 8px 0; font-weight: 550; overflow-wrap: anywhere; }
+.team-plan-card header p { margin: 0; color: var(--muted); font-size: 12px; }
+.team-plan-readiness { padding: 16px 18px; background: color-mix(in srgb, var(--text) 5%, transparent); border-block: 1px solid var(--line); }
+.team-plan-readiness p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; }
+.team-plan-readiness small { display: block; margin-top: 12px; color: var(--muted); line-height: 1.6; font-size: 11px; }
+.team-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-plan-actions button { min-height: 40px; }
+.team-plan-section { padding: 18px; border-top: 1px solid var(--line); }
+.team-plan-section h4 { font-size: 10px; letter-spacing: .1em; color: var(--muted); margin: 0 0 12px; }
+.team-plan-members { display: grid; gap: 4px; }
+.team-plan-member { border: 0; background: none; color: inherit; padding: 6px 0; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer; min-height: 40px; }
+.team-plan-member strong { font-size: 12px; }
+.team-plan-member small { display: block; color: var(--muted); font-size: 11px; }
+.team-plan-avatar { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; }
+.team-plan-progress-label { display: flex; justify-content: space-between; font-size: 11px; }
+.team-plan-card progress { width: 100%; height: 5px; accent-color: var(--text); display: block; margin: 0 0 14px; }
+.team-plan-card ol { padding: 0; margin: 0; list-style: none; }
+.team-plan-step { display: flex; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.team-plan-step > div { flex: 1; min-width: 0; }
+.team-plan-step strong { font-weight: 500; overflow-wrap: anywhere; }
+.team-plan-step small { display: block; color: var(--muted); margin-top: 4px; }
+.team-step-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.team-plan-error { color: var(--muted); line-height: 1.5; }
+.team-plan-card summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.team-plan-card .task-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-sync-notice { padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.workspace-sync-notice[hidden] { display: none; }
+.manager-panel { height: min(78%, 760px); width: min(420px, calc(100% - 28px)); }
+@media (max-width: 640px) { .manager-panel { width: calc(100% - 20px); height: min(78%, 620px); } }

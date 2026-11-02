@@ -24,7 +24,7 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     },
     onAuthStateChange(callback) {
       const result = client.auth.onAuthStateChange((_event, session) => {
-        callback(session ? session.user : null);
+        callback(session ? session.user : null, _event);
       });
       return result.data.subscription;
     },
@@ -34,6 +34,13 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     async signUp(email, password, redirectTo = new URL("/office", window.location.origin).toString()) {
       return unwrap(client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } }));
     },
+    async resetPassword(email, redirectTo = new URL("/office", window.location.origin).toString()) {
+      return unwrap(client.auth.resetPasswordForEmail(email, { redirectTo }));
+    },
+    async resendConfirmation(email, redirectTo = new URL("/office", window.location.origin).toString()) {
+      return unwrap(client.auth.resend({ type: "signup", email, options: { emailRedirectTo: redirectTo } }));
+    },
+    async updatePassword(password) { return unwrap(client.auth.updateUser({ password })); },
     async signOut() {
       return unwrap(client.auth.signOut());
     },

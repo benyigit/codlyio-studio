@@ -6,7 +6,9 @@
   "scripts": {
     "build": "node build-static.mjs",
     "start": "node server.mjs",
-    "check:office": "node scripts/check-office-layout.mjs"
+    "check:office": "node scripts/check-office-layout.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "npm run build && node tests/fixture-server.mjs"
   },
   "engines": {
     "node": ">=22"

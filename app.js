@@ -1,5 +1,8 @@
+import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens } from "./team-plan.js";
 import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setOffice3DVisible } from "./office3d.js";
 import { createWorkspaceStore } from "./workspace-store.js";
+import { createRuntimeClient } from "./runtime-client.js";
+import { recoverAsCopies } from "./workspace-recovery.js";
 
 (function () {
   "use strict";
@@ -146,8 +149,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
       });
       return {
         employees: employees,
-        goals: Array.isArray(saved.goals) ? saved.goals : [],
-        tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
+        goals: Array.isArray(saved.goals) ? saved.goals.map(goal => ({...goal, status: goal.status === "Running" ? "Needs attention" : goal.status, tasks: (goal.tasks || []).map(task => ({...task, status: task.status === "Running" ? "Needs attention" : task.status}))})) : [],
+        tasks: Array.isArray(saved.tasks) ? saved.tasks.map(task => ({...task, status: task.status === "Running" ? "Needs attention" : task.status})) : [],
         workflows: Array.isArray(saved.workflows) ? saved.workflows : [],
         activity: Array.isArray(saved.activity) ? saved.activity : [],
         meetings: Array.isArray(saved.meetings) ? saved.meetings : [],
@@ -175,7 +178,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
         reduceMotion: false,
         mapScale: 1.1,
         mapRotate: 0,
-        emergency: false,
+        emergency: Boolean(saved.emergency),
+        modelUsage: Array.isArray(saved.modelUsage) ? saved.modelUsage : [],
         apiOnline: false,
         serverRoutes: {},
         busyManager: false,
@@ -275,10 +279,59 @@ import { createWorkspaceStore } from "./workspace-store.js";
   let activatingUserId = "";
   let authSubscription = null;
   let workspaceSubscription = null;
-  let authMode = "signin";
+  let authMode = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery" ? "update-password" : "signin";
   let authNotice = "";
   let authNoticeIsError = false;
   state.dmPending = {};
+  const runtimeClient = createRuntimeClient({
+    getContext: () => ({userId: cloudUser?.id || "local", workspaceId: state.activeWorkspaceId}),
+    getToken: async () => (await workspaceStore?.getSession())?.access_token || "",
+    onUsage: result => {
+      state.modelUsage = state.modelUsage || [];
+      state.modelUsage.push({ id: crypto.randomUUID(), employeeId: result.employeeId, provider: result.provider, model: result.model, usage: result.usage, time: new Date().toISOString() });
+      persist();
+    }
+  });
+  function workInFlight() {
+    return Boolean(state.busyManager || state.runningGoalId || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
+  }
+  function canChangeWorkspace() {
+    if (!workInFlight() && !state.recovering) return true;
+    toast(ui("Devam eden işlem bitmeden çalışma alanını değiştiremezsin.", "Wait for the current operation before changing workspaces."));
+    return false;
+  }
+  function ui(tr, en) { return studioLocale() === "tr-TR" ? tr : en; }
+  function draftKey() { return "codly-workspace-draft-" + (cloudUser?.id || "local"); }
+  function readDraft() { try { return JSON.parse(localStorage.getItem(draftKey()) || "null"); } catch { return null; } }
+  function saveDraft(snapshot) { if (cloudUser) localStorage.setItem(draftKey(), JSON.stringify(snapshot)); }
+  function syncNotice() {
+    let banner = document.getElementById("workspace-sync-notice");
+    if (!banner) { banner = document.createElement("div"); banner.id = "workspace-sync-notice"; banner.className = "workspace-sync-notice"; banner.setAttribute("role", "status"); view.before(banner); }
+    banner.hidden = !["error", "conflict"].includes(cloudSyncStatus);
+    banner.innerHTML = '<span>' + ui("Kaydedilmemiş değişiklikler bu cihazda korunuyor.", "Unsynced changes are preserved on this device.") + '</span><button class="button small" data-action="recover-sync">' + ui("İki sürümü de koruyarak eşitle", "Sync and keep both versions") + '</button>';
+  }
+  async function recoverSync() {
+    if (!workspaceStore || !cloudUser || !canChangeWorkspace()) return;
+    const userId = cloudUser.id;
+    const local = persistedSnapshot();
+    state.recovering = true;
+    clearTimeout(cloudSaveTimer); cloudSaveTimer = null;
+    showModal(ui("Değişiklikler korunuyor", "Preserving changes"), '<p role="status">' + ui("İki sürüm eşitleniyor…", "Syncing both versions…") + '</p>', "");
+    try {
+      await cloudSaveChain.catch(() => {});
+      const remote = await workspaceStore.loadSnapshot();
+      if (cloudUser?.id !== userId) return;
+      const recovered = recoverAsCopies(remote?.data, local);
+      const revision = await workspaceStore.saveSnapshot(recovered, userId, remote?.revision ?? null);
+      if (cloudUser?.id !== userId) return;
+      cloudRevision = revision; cloudSyncStatus = "synced";
+      applySnapshot(recovered); saveLocalSnapshot(persistedSnapshot()); localStorage.removeItem(draftKey());
+      await syncRuntime(); render();
+      toast(ui("Her iki sürüm korundu. Çakışan değişiklikler kurtarılan çalışma alanında.", "Both versions were preserved. Conflicting edits are in a recovered workspace."));
+    } catch (error) { cloudSyncStatus = "error"; syncNotice(); toast(error.message); }
+    finally { state.recovering = false; closeModal(); }
+  }
+
 
   function scrubSecrets(value) {
     if (Array.isArray(value)) return value.map(scrubSecrets);
@@ -314,7 +367,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
       meetings: state.meetings,
       directMessages: state.directMessages,
       settings: state.settings,
-      workspaceProfile: state.workspaceProfile
+      workspaceProfile: state.workspaceProfile,
+      emergency: state.emergency,
+      modelUsage: state.modelUsage || []
     };
   }
 
@@ -366,7 +421,11 @@ import { createWorkspaceStore } from "./workspace-store.js";
         if (!cloudUser || cloudUser.id !== userId || cloudSessionGeneration !== generation) return;
         const expectedRevision = cloudRevision;
         return workspaceStore.saveSnapshot(snapshot, userId, expectedRevision).then(function (revision) {
-          if (cloudUser && cloudUser.id === userId && cloudSessionGeneration === generation) cloudRevision = revision;
+          if (cloudUser && cloudUser.id === userId && cloudSessionGeneration === generation) {
+            cloudRevision = revision;
+            if (!state.apiOnline) syncRuntime();
+            if (JSON.stringify(readDraft()) === JSON.stringify(snapshot)) localStorage.removeItem(draftKey());
+          }
         });
       });
       try { await cloudSaveChain; if (cloudUser && cloudUser.id === userId && cloudSessionGeneration === generation) cloudSyncStatus = "synced"; }
@@ -375,35 +434,36 @@ import { createWorkspaceStore } from "./workspace-store.js";
           cloudSyncStatus = error.code === "WORKSPACE_CONFLICT" ? "conflict" : "error";
           if (cloudSyncStatus === "conflict" && !cloudConflictNotified) {
             cloudConflictNotified = true;
-            toast("This workspace changed on another device. Reload this page to load the latest version.");
+            toast("This workspace changed on another device. Your local changes are preserved. Use the sync recovery action to keep both versions.");
           }
         }
         console.error("Workspace sync failed:", error);
-      }
+      } finally { syncNotice(); }
     }, 600);
   }
 
   function persist() {
     const snapshot = persistedSnapshot();
     saveLocalSnapshot(snapshot);
+    try { saveDraft(snapshot); } catch { toast(ui("Cihaz depolaması dolu. Değişiklikler henüz korunamadı.", "Device storage is full. Changes are not backed up yet.")); }
     queueCloudSave(snapshot);
   }
 
   function applySnapshot(snapshot) {
     const restored = loadSaved(snapshot);
-    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId"].forEach(function (key) {
+    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId", "emergency", "modelUsage"].forEach(function (key) {
       state[key] = restored[key];
     });
   }
 
   function showAuthScreen(message, isError) {
     if (!authScreen) return;
-    authNotice = message || "";
-    authNoticeIsError = Boolean(isError);
-    const signup = authMode === "signup";
-    authScreen.innerHTML = '<section class="auth-card"><div class="brand auth-brand"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""><span>Codlyio Studio</span></div><p class="eyebrow">YOUR AI WORKSPACE</p><h1>' + (signup ? "Create your account" : "Welcome back") + '</h1><p class="auth-subtitle">' + (signup ? "Create an account to keep your team and workspace in sync across devices." : "Sign in to open your workspace on this device.") + '</p>' + (authNotice ? '<div class="auth-notice ' + (authNoticeIsError ? "error" : "") + '">' + esc(authNotice) + '</div>' : '') + '<form id="auth-form"><label class="auth-field"><span>Email</span><input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label class="auth-field"><span>Password</span><input name="password" type="password" autocomplete="' + (signup ? "new-password" : "current-password") + '" minlength="8" required placeholder="At least 8 characters"></label><button class="button primary auth-submit" type="submit">' + (signup ? "Create account" : "Sign in") + '</button></form><button class="auth-switch" type="button" data-auth-mode="' + (signup ? "signin" : "signup") + '">' + (signup ? "Already have an account? Sign in" : "New to Codlyio Studio? Create an account") + '</button><p class="auth-footnote">Your model provider keys stay on the local runtime and are not included in workspace sync.</p></section>';
+    authNotice = message || ""; authNoticeIsError = Boolean(isError);
+    const title = { signin: ui("Çalışma alanına giriş yap", "Sign in to your workspace"), signup: ui("Hesabını oluştur", "Create your account"), reset: ui("Şifreni sıfırla", "Reset your password"), resend: ui("Doğrulama e-postası", "Confirmation email"), "update-password": ui("Yeni şifreni belirle", "Choose a new password") }[authMode];
+    const emailOnly = authMode === "reset" || authMode === "resend";
+    authScreen.innerHTML = '<section class="auth-card"><div class="brand auth-brand"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""><span>Codlyio Studio</span></div><p class="eyebrow">YOUR AI WORKSPACE</p><h1>' + title + '</h1><form id="auth-form">' + (authMode !== "update-password" ? '<label class="auth-field"><span>' + ui("E-posta", "Email") + '</span><input name="email" type="email" autocomplete="email" required></label>' : '') + (!emailOnly ? '<label class="auth-field"><span>' + ui("Şifre", "Password") + '</span><input name="password" type="password" minlength="' + (authMode === "signin" ? "1" : "8") + '" autocomplete="' + (authMode === "signin" ? 'current-password' : 'new-password') + '" required></label>' : '') + '<button class="button primary auth-submit" type="submit">' + (emailOnly ? ui("E-posta gönder", "Send email") : authMode === "update-password" ? ui("Şifreyi güncelle", "Update password") : authMode === "signup" ? ui("Kayıt ol", "Sign up") : ui("Giriş yap", "Sign in")) + '</button></form><p role="status" class="auth-notice">' + esc(authNotice) + '</p><div class="auth-switch"><button class="text-button" data-auth-mode="' + (authMode === "signin" ? 'signup' : 'signin') + '">' + (authMode === "signin" ? ui("Hesap oluştur", "Create an account") : ui("Girişe dön", "Back to sign in")) + '</button></div>' + (authMode === "signin" ? '<div class="team-plan-actions"><button class="text-button" data-auth-mode="reset">' + ui("Şifremi unuttum", "Forgot password") + '</button><button class="text-button" data-auth-mode="resend">' + ui("Doğrulama e-postasını tekrar gönder", "Resend confirmation email") + '</button></div>' : '') + '</section>';
     authScreen.classList.remove("hidden");
-    if (workspaceOnboarding) workspaceOnboarding.classList.add("hidden");
+    workspaceOnboarding?.classList.add("hidden");
     document.querySelector(".shell").classList.add("hidden");
   }
 
@@ -428,15 +488,29 @@ import { createWorkspaceStore } from "./workspace-store.js";
     document.querySelector(".shell").classList.remove("hidden");
   }
 
+  async function completePasswordRecovery(password) {
+    const updated = await workspaceStore.updatePassword(password);
+    authMode = "signin";
+    if (!updated.user) { showAuthScreen(); return; }
+    if (cloudUser?.id === updated.user.id) {
+      if (state.workspaceProfile?.name) { hideAuthScreen(); render(); }
+      else showWorkspaceOnboarding();
+    } else await activateCloudUser(updated.user);
+  }
+
   async function activateCloudUser(user) {
     if (!user || !workspaceStore || activatingUserId === user.id) return;
-    if (cloudUser && cloudUser.id === user.id && cloudSyncStatus === "synced") return;
+    if (cloudUser && cloudUser.id === user.id) return;
     activatingUserId = user.id;
     cloudSessionGeneration += 1;
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = null;
     if (workspaceSubscription) workspaceSubscription.unsubscribe();
     workspaceSubscription = null;
+    if (cloudUser?.id !== user.id) {
+      runtimeClient.clear(); state.busyManager = false; state.runningGoalId = ""; state.dmPending = {};
+      if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
+    }
     cloudUser = user;
     cloudRevision = null;
     cloudConflictNotified = false;
@@ -445,9 +519,11 @@ import { createWorkspaceStore } from "./workspace-store.js";
     let migratedEmployeeNames = false;
     try {
       const snapshot = await workspaceStore.loadSnapshot();
+      if (cloudUser?.id !== user.id) return;
+      const draft = readDraft();
       if (snapshot) {
         migratedEmployeeNames = (snapshot.data.employees || []).some(hasLegacyEmployeeName);
-        applySnapshot(snapshot.data);
+        applySnapshot(draft || snapshot.data);
         cloudRevision = snapshot.revision;
         saveLocalSnapshot(persistedSnapshot());
       } else {
@@ -464,20 +540,22 @@ import { createWorkspaceStore } from "./workspace-store.js";
           cloudRevision = update.revision;
           return;
         }
-        if (cloudSaveTimer || cloudSyncStatus === "syncing") return;
+        if (readDraft() || workInFlight() || cloudSaveTimer || ["syncing", "conflict", "error"].includes(cloudSyncStatus)) return;
         cloudRevision = update.revision;
         applySnapshot(update.data);
         saveLocalSnapshot(persistedSnapshot());
         cloudSyncStatus = "synced";
         render();
       });
-      cloudSyncStatus = "synced";
+      cloudSyncStatus = draft && JSON.stringify(draft) !== JSON.stringify(snapshot?.data) ? "conflict" : "synced";
+      if (cloudSyncStatus === "synced") localStorage.removeItem(draftKey());
       authNotice = "";
       if (!state.workspaceProfile || !state.workspaceProfile.name) {
         showWorkspaceOnboarding();
         return;
       }
       hideAuthScreen();
+      syncRuntime();
       render();
     } catch (error) {
       if (!cloudUser || cloudUser.id === user.id) cloudUser = null;
@@ -500,13 +578,16 @@ import { createWorkspaceStore } from "./workspace-store.js";
     try {
       workspaceStore = createWorkspaceStore({ url: config.supabaseUrl, publishableKey: config.supabasePublishableKey });
       const session = await workspaceStore.getSession();
-      authSubscription = workspaceStore.onAuthStateChange(function (user) {
+      authSubscription = workspaceStore.onAuthStateChange(function (user, event) {
+        if (event === "PASSWORD_RECOVERY") { authMode = "update-password"; showAuthScreen(); return; }
         if (user) {
-          activateCloudUser(user);
+          if (authMode !== "update-password") activateCloudUser(user);
         } else if (cloudUser) {
           cloudSessionGeneration += 1;
           clearTimeout(cloudSaveTimer);
           cloudSaveTimer = null;
+          runtimeClient.clear();
+          state.serverRoutes = {};
           cloudUser = null;
           cloudRevision = null;
           if (workspaceSubscription) workspaceSubscription.unsubscribe();
@@ -515,7 +596,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
           showAuthScreen("Oturum kapatıldı.");
         }
       });
-      if (session && session.user) await activateCloudUser(session.user);
+      if (authMode === "update-password") showAuthScreen();
+      else if (session && session.user) await activateCloudUser(session.user);
       else showAuthScreen();
     } catch (error) {
       workspaceStore = null;
@@ -525,24 +607,25 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   async function apiRequest(path, payload) {
-    const response = await fetch(path, {
-      method: payload ? "POST" : "GET",
-      headers: payload ? { "content-type": "application/json" } : {},
-      body: payload ? JSON.stringify(payload) : undefined
-    });
-    const data = await response.json().catch(function () { return {}; });
-    if (!response.ok) throw new Error(data.error || "Local runtime request failed.");
-    return data;
+    if (path === "/api/chat" && Object.values(state.settings.budgets || {}).some(value => Number.isFinite(value))) throw new Error(ui("Para sınırı etkin; kesin maliyet doğrulanamadığından model isteği başlatılmadı. Ayarlar → Bütçeler.", "A monetary ceiling is enabled. The call was blocked because its exact cost cannot be verified. Settings → Budgets."));
+    return runtimeClient.request(path, payload);
   }
 
   async function syncRuntime() {
+    const owner = cloudUser?.id || "local";
+    const workspace = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === owner && state.activeWorkspaceId === workspace;
     try {
-      await apiRequest("/api/health");
+      const health = await apiRequest("/api/health");
+      if (!isCurrent()) return;
       const data = await apiRequest("/api/routes");
+      if (!isCurrent()) return;
+      state.runtimeMode = health.mode;
       state.apiOnline = true;
       state.serverRoutes = {};
       (data.routes || []).forEach(function (route) { state.serverRoutes[route.employeeId] = route; });
     } catch (error) {
+      if (!isCurrent()) return;
       state.apiOnline = false;
       state.serverRoutes = {};
     }
@@ -620,6 +703,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function switchWorkspace(workspaceId) {
+    if (!canChangeWorkspace()) return;
+    if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
     const currentSnapshot = persistedSnapshot();
     state.workspaces = currentSnapshot.workspaces;
     const workspace = state.workspaces.find(function (item) { return item.id === workspaceId; });
@@ -631,6 +716,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
     }
     currentSnapshot.activeWorkspaceId = workspace.id;
     applySnapshot(currentSnapshot);
+    state.serverRoutes = {};
+    state.integrationAccounts = []; state.integrationNotice = "";
+    syncRuntime();
     state.currentPage = "office";
     state.selectedEmployee = "";
     persist();
@@ -638,6 +726,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function openWorkspaceCreation() {
+    if (!canChangeWorkspace()) return;
     const body = '<p class="page-subtitle">Choose a name and type for your new workspace. Existing workspace data stays separate.</p>' +
       '<form id="create-workspace-form" novalidate><label class="auth-field"><span>Workspace name</span><input name="name" data-workspace-name maxlength="60" aria-required="true" aria-describedby="workspace-name-error" placeholder="e.g. Acme Studio"><span id="workspace-name-error" class="workspace-form-error hidden" role="alert">Workspace name is required.</span></label>' +
       '<div class="onboarding-grid"><label class="auth-field"><span>Workspace type</span><select name="type"><option value="Company">Company</option><option value="Personal">Personal workspace</option></select></label><label class="auth-field"><span>Industry</span><select name="industry"><option value="">Choose an industry</option><option>Technology</option><option>Creative &amp; design</option><option>Marketing</option><option>E-commerce</option><option>Education</option><option>Other</option></select></label></div>' +
@@ -647,6 +736,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function createWorkspace(form) {
+    if (!canChangeWorkspace()) return;
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
     const nameInput = form.elements.namedItem("name");
@@ -698,6 +788,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
     currentSnapshot.activeWorkspaceId = workspaceId;
     state.workspaceMenuOpen = false;
     applySnapshot(currentSnapshot);
+    state.serverRoutes = {};
+    state.integrationAccounts = []; state.integrationNotice = "";
+    syncRuntime();
     state.currentPage = "office";
     state.selectedEmployee = "";
     persist();
@@ -725,12 +818,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
 
   function renderManagerPanel() {
     const isActivity = state.managerTab === "activity";
-    const entries = state.goals.slice(0, 3).map(function (goal) {
-      const tasks = Array.isArray(goal.tasks) ? goal.tasks : [];
-      const taskMarkup = tasks.map(function (task) { return '<div class="plan-task"><span class="task-dot">' + (task.status === "Done" ? "✓" : "●") + '</span><span>' + esc(task.title) + ' <span class="muted">· ' + esc(task.assignee) + ' · ' + esc(task.status || "Planned") + '</span></span>' + (task.output ? '<button class="text-button" data-action="view-task" data-task="' + esc(task.id) + '">Output</button>' : '') + '</div>'; }).join("");
-      const canRun = goal.status === "Planned" || goal.status === "Needs attention";
-      const runButton = canRun ? '<button class="button primary small" data-action="run-goal" data-goal="' + esc(goal.id) + '" ' + (state.runningGoalId ? "disabled" : "") + '>Run team</button>' : "";
-      return '<div class="chat-entry"><div class="chat-you">' + esc(goal.title) + '</div><p class="chat-manager">' + esc(goal.summary || "Manager prepared the work plan.") + '</p><div class="plan-card"><div class="plan-card-title"><span>' + esc(goal.title) + '</span><span>' + esc(goal.status) + '</span></div>' + taskMarkup + (goal.finalReport ? '<div class="task-output">' + esc(goal.finalReport) + '</div>' : '') + '<div class="plan-actions">' + runButton + '<span class="demo-note">' + (goal.status === "Done" ? "Completed by the assigned models." : "Running tasks sends their prompts to each employee’s configured provider.") + '</span></div></div></div>';
+    const entries = state.goals.slice(0, 10).map(function (goal) {
+      return '<article class="team-conversation"><div class="chat-you">' + esc(goal.title) + '</div><div class="team-manager-reply"><strong>' + ui("Yönetici", "Manager") + '</strong><p>' + esc(goal.summary) + '</p></div>' + renderPlanCard(goal) + '</article>';
     }).join("");
     const suggestions = [
       "Build a class booking app for my yoga studio",
@@ -742,7 +831,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
     ].map(function (text) { return '<button class="suggestion" data-suggestion="' + esc(text) + '">' + esc(text) + '</button>'; }).join("");
     let body = "";
     if (isActivity) {
-      body = state.activity.length ? '<div class="activity-list">' + state.activity.map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<p class="chat-manager">Nothing has happened yet. The activity stream will appear here when the team starts work.</p>';
+      body = state.activity.length ? '<div class="activity-list">' + state.activity.filter(item => state.settings.showSystemEvents !== false || item.kind !== "system").map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<p class="chat-manager">Nothing has happened yet. The activity stream will appear here when the team starts work.</p>';
     } else if (state.busyManager) {
       body = '<p class="manager-intro">Manager is turning your outcome into a team plan…</p><p class="demo-note">Your prompt is being sent to the Manager’s configured provider.</p>';
     } else if (state.goals.length) {
@@ -774,14 +863,27 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function renderManagerPage() {
-    const note = state.apiOnline ? "The prompt is sent to the Manager’s configured provider when you submit it." : "Start the local runtime with npm start before sending a goal.";
+    const note = state.apiOnline ? "Your request is sent to the Manager’s configured model to prepare a team plan." : "Sign in and configure the Manager’s model before sending a goal.";
     return '<div class="page">' + pageHeader("Manager", "Give the Manager an outcome. It creates a text task plan and assigns work to configured employees.") + '<div class="card" style="max-width:760px"><p class="eyebrow">NEW OUTCOME</p><p class="serif" style="font-size:24px;margin:0 0 14px">What should the team make happen?</p><form class="manager-composer" id="manager-form" style="padding:0;border:0"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div></form><p class="demo-note">' + esc(note) + ' Current runs are text-only; tools and external actions are not connected.</p></div><div style="margin-top:22px"><h2 class="serif" style="font-size:22px;font-weight:400">Recent goals</h2>' + (state.goals.length ? state.goals.slice(0, 5).map(goalCard).join("") : '<div class="empty-state"><strong>No goals yet</strong>Set an outcome above to start a team plan.</div>') + '</div></div>';
   }
 
-  function goalCard(goal) {
-    const tasks = Array.isArray(goal.tasks) ? goal.tasks : [];
-    const action = goal.status === "Planned" || goal.status === "Needs attention" ? '<button class="button small" data-action="run-goal" data-goal="' + esc(goal.id) + '" ' + (state.runningGoalId ? "disabled" : "") + '>Run team</button>' : "";
-    return '<article class="workflow-row"><div><strong>' + esc(goal.title) + '</strong><span>' + tasks.length + ' tasks · ' + new Date(goal.createdAt).toLocaleString(studioLocale()) + '</span></div><span class="status-badge">' + esc(goal.status) + '</span>' + action + '</article>';
+  function goalCard(goal) { return renderPlanCard(goal); }
+
+  function renderPlanCard(goal) {
+    const tasks = goal.tasks || [];
+    const team = [...new Set(tasks.map(task => task.assigneeId))].map(employee).filter(Boolean);
+    const departments = new Set(team.map(person => person.department)).size;
+    const done = tasks.filter(task => task.status === "Done").length;
+    const missing = team.filter(person => !routeReady(person));
+    const manager = employee("staff-0");
+    if (manager && !routeReady(manager) && !missing.includes(manager)) missing.unshift(manager);
+    const canRun = !state.emergency && !workInFlight() && state.apiOnline && !missing.length && goal.status !== "Done";
+    const labels = { Planned: ui("Planlandı", "Planned"), Running: ui("Çalışıyor", "Running"), Done: ui("Tamamlandı", "Done"), "Needs attention": ui("İlgi gerekiyor", "Needs attention") };
+    const teamMarkup = team.map(person => '<button class="team-plan-member" data-employee="' + esc(person.id) + '">' + employeeDot(person, "team-plan-avatar") + '<span><strong>' + esc(person.name) + '</strong><small>' + esc(person.role) + '</small></span></button>').join("");
+    const steps = tasks.map((task, index) => '<li class="team-plan-step"><span class="team-step-number">' + String(index + 1).padStart(2, "0") + '</span><div><strong>' + esc(task.title) + '</strong><small>' + esc(task.assignee) + ' · ' + esc(labels[task.status] || task.status) + '</small>' + (task.error ? '<p class="team-plan-error">' + esc(task.error) + '</p>' : '') + '</div>' + (task.output ? '<button class="button small" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Sonuç", "Output") + '</button>' : '') + '</li>').join("");
+    return '<section class="team-plan-card"><header><span class="team-plan-kicker">' + ui("ÇALIŞMA PLANI", "WORK PLAN") + '</span><span class="status-badge">' + esc(labels[goal.status] || goal.status) + '</span><h3>' + esc(goal.title) + '</h3><p>' + departments + ' ' + ui("departman", "departments") + ' · ' + team.length + ' ' + ui("çalışan", "teammates") + ' · ' + tasks.length + ' ' + ui("adım", "steps") + '</p></header>' +
+      (goal.status !== "Done" ? '<div class="team-plan-readiness"><p>' + (state.emergency ? ui("Çalışma durduruldu. Devam etmek için durdurmayı kaldır.", "Work is stopped. Resume before continuing.") : missing.length ? ui("Model ayarı gereken çalışanlar: ", "Model setup needed: ") + missing.map(p => esc(p.name)).join(", ") : ui("Plan hazır. Onayladığında ekip sırayla çalışacak.", "Ready. Approve the plan to start your team.")) + '</p><div class="team-plan-actions">' + (state.emergency ? '<button class="button" data-action="resume-work">' + ui("Devam et", "Resume") + '</button>' : '') + '<button class="button primary" data-action="run-goal" data-goal="' + esc(goal.id) + '" ' + (!canRun ? 'disabled' : '') + '>' + (done ? ui("Kalan adımları çalıştır", "Run remaining steps") : ui("Planı onayla ve başlat", "Approve and start")) + '</button>' + (missing.length ? '<button class="button" data-page="employees">' + ui("Modelleri ayarla", "Set up models") + '</button>' : '') + '</div><small>' + ui("Sağlayıcın kendi ücretini uygular. Bu plan metin çıktıları üretir; harici işlem gerçekleştirmez.", "Your provider bills model usage. This plan produces text deliverables; it does not perform external actions.") + '</small></div>' : '') +
+      '<div class="team-plan-section"><h4>' + ui("EKİP", "TEAM") + '</h4><div class="team-plan-members">' + teamMarkup + '</div></div><div class="team-plan-section"><div class="team-plan-progress-label"><h4>' + ui("ADIMLAR", "STEPS") + '</h4><span>' + done + ' / ' + tasks.length + '</span></div><progress max="' + Math.max(1,tasks.length) + '" value="' + done + '" aria-label="' + ui("Tamamlanan adımlar", "Completed steps") + '"></progress><ol>' + steps + '</ol></div>' + (goal.finalReport ? '<details class="team-plan-section" open><summary>' + ui("Yöneticinin sonuç raporu", "Manager’s final report") + '</summary><pre class="task-output">' + esc(goal.finalReport) + '</pre></details>' : '') + '</section>';
   }
 
   function renderTasks() {
@@ -811,23 +913,28 @@ import { createWorkspaceStore } from "./workspace-store.js";
     return '<div class="page">' + pageHeader("Development", "Code, repositories, tests and deployments across your projects. Commands stay in local isolated sandboxes when a runtime is connected.") + '<div class="callout">Demo mode: repository access and code execution are not connected. No commands run from this interface.</div><div class="card-grid"><article class="card"><p class="eyebrow">GITHUB</p><h3>Not connected</h3><p>Connect a fine-grained token limited to the repositories the team may use.</p><div class="field"><label>GitHub token</label><input type="password" placeholder="Token stays in this tab" disabled></div><button class="button" disabled>Connect GitHub</button></article><article class="card"><p class="eyebrow">CODE SANDBOX</p><h3>Not connected</h3><p>When enabled, tests and builds should run in short-lived isolated containers.</p></article><article class="card"><p class="eyebrow">DEPLOYMENTS</p><h3>No provider connected</h3><p>Production deployments should wait for an explicit approval.</p></article></div><div class="card-grid" style="margin-top:13px"><article class="card"><p class="eyebrow">DEPLOYMENTS</p><p>No deployments yet.</p></article><article class="card"><p class="eyebrow">TEST RUNS</p><p>No test runs yet.</p></article><article class="card"><p class="eyebrow">REPOSITORIES</p><p>No repositories linked yet.</p></article></div></div>';
   }
 
-  function renderArtifacts() {
-    return '<div class="page">' + pageHeader("Artifacts", "Documents, code, designs and reports your team produced.") + '<div class="empty-state"><strong>No artifacts yet</strong>Finished work will be saved to its project and listed here.</div></div>';
+  function renderArtifacts() { return renderOutputLibrary(false); }
+
+  function renderOutputLibrary(contentOnly) {
+    const outputs = completedOutputs(state).filter(task => !contentOnly || ["Content", "Design", "Growth & Marketing", "Ads"].includes(task.department));
+    const cards = outputs.map(task => '<article class="card"><p class="eyebrow">' + esc(task.assignee) + ' · ' + esc(task.department) + '</p><h3>' + esc(task.title) + '</h3><p>' + esc(task.output.slice(0, 220)) + '</p><div class="team-plan-actions"><button class="button" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Aç", "Open") + '</button><button class="button" data-action="download-output" data-task="' + esc(task.id) + '">' + ui("İndir", "Download") + '</button></div></article>').join("");
+    return '<div class="page">' + pageHeader(contentOnly ? "Content" : "Artifacts", ui("Tamamlanan görevlerin gerçek çıktıları. Dosyaları açabilir veya indirebilirsin.", "Actual deliverables from completed tasks. Open or download each result.")) + (cards ? '<div class="card-grid">' + cards + '</div>' : '<div class="empty-state">' + ui("Henüz tamamlanmış çıktı yok. Yönetici planını çalıştırarak başla.", "No completed outputs yet. Start by running a Manager plan.") + '</div>') + '</div>';
   }
 
+
   function renderApprovals() {
-    return '<div class="page">' + pageHeader("Approvals", "Risky and external actions wait here until you decide. Each approval unlocks exactly one action.") + '<div class="tabs"><button class="tab-button ' + (state.approvalTab === "Waiting" ? "active" : "") + '" data-approval-tab="Waiting">Waiting</button><button class="tab-button ' + (state.approvalTab === "History" ? "active" : "") + '" data-approval-tab="History">History</button></div><div class="empty-state"><strong>' + (state.approvalTab === "Waiting" ? "Nothing is waiting for your approval" : "No approval history yet") + '</strong>External actions stay paused until an approval is explicitly granted.</div></div>';
+    const plans = state.goals.filter(goal => state.approvalTab === "History" ? goal.approvedAt : !goal.approvedAt && goal.status === "Planned");
+    return '<div class="page">' + pageHeader("Approvals", ui("Ekip başlamadan önce çalışma planını incele ve onayla. Harici işlemler henüz bağlı değil.", "Review and approve a work plan before the team starts. External actions are not connected.")) + '<div class="tabs"><button class="tab-button" data-approval-tab="Waiting">Waiting</button><button class="tab-button" data-approval-tab="History">History</button></div>' + (plans.length ? plans.map(renderPlanCard).join("") : '<div class="empty-state">' + ui("Bu bölümde plan yok.", "No plans in this section.") + '</div>') + '</div>';
   }
 
   function renderActivity() {
     const meetings = state.meetings.length ? '<h2 class="serif" style="margin-top:24px;font-size:22px;font-weight:400">Meeting notes</h2><div class="meeting-history">' + state.meetings.slice(0, 10).map(function (meeting) { const names = meeting.participantNames || meeting.participants.map(function (id) { return employee(id)?.name || "Employee"; }); return '<article class="card"><p class="eyebrow">' + new Date(meeting.createdAt).toLocaleString(studioLocale()) + ' · ' + names.map(esc).join(", ") + '</p><h3>' + esc(meeting.subject) + '</h3><p>' + esc(meeting.summary || "No model summary was produced.") + '</p>' + (meeting.notes ? '<pre class="task-output">' + esc(meeting.notes) + '</pre>' : '') + '</article>'; }).join("") + '</div>' : '';
-    const rows = state.activity.length ? '<div class="activity-list">' + state.activity.map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<div class="empty-state"><strong>No activity yet</strong>Everything the team does will appear here.</div>';
-    return '<div class="page">' + pageHeader("Activity", "Everything your team did, as it happened.") + '<div class="setting-row"><span>Show system events</span><button class="switch ' + (state.settings.showSystemEvents ? "on" : "") + '" data-setting-switch="showSystemEvents" aria-label="Show system events"></button></div>' + meetings + rows + '</div>';
+    const rows = state.activity.length ? '<div class="activity-list">' + state.activity.filter(item => state.settings.showSystemEvents !== false || item.kind !== "system").map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<div class="empty-state"><strong>No activity yet</strong>Everything the team does will appear here.</div>';
+    return '<div class="page">' + pageHeader("Activity", "Everything your team did, as it happened.") + '<div class="setting-row"><span>Show system events</span><button class="switch ' + (state.settings.showSystemEvents !== false ? "on" : "") + '" data-setting-switch="showSystemEvents" aria-label="Show system events"></button></div>' + meetings + rows + '</div>';
   }
 
-  function renderContent() {
-    return '<div class="page">' + pageHeader("Content", "Reels, posts and stories your team writes, storyboards and produces. Review them here before anything goes out.", '<button class="button" data-page="calendar">Open calendar</button>') + '<div class="empty-state"><strong>No content yet</strong>Ask the Manager for a posting plan and the team can prepare drafts for review.</div></div>';
-  }
+  function renderContent() { return renderOutputLibrary(true); }
+
 
   function calendarMarkup() {
     const year = state.calendarDate.getFullYear();
@@ -858,12 +965,17 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function renderCampaigns() {
-    return '<div class="page">' + pageHeader("Campaigns", "Meta ads your team runs from your content. Your ad platform bills the account directly.") + '<div class="callout">No ad budget limit is set, so nothing can go live. Add a policy under Settings → Budgets before enabling campaigns.</div><div class="empty-state"><strong>No campaigns yet</strong>Ask the Manager to promote content within a weekly maximum.</div></div>';
+    return '<div class="page">' + pageHeader("Campaigns", "Meta ads your team runs from your content. Your ad platform bills the account directly.") + '<div class="callout">Ad publishing requires a connected ad platform and verified spend reporting. Saving a budget alone does not enable campaigns.</div><div class="empty-state"><strong>No campaigns yet</strong>Ask the Manager to promote content within a weekly maximum.</div></div>';
   }
 
   function renderAnalytics() {
-    return '<div class="page">' + pageHeader("Analytics", "How your content and ads perform. Your team reads these results before planning what comes next.") + '<div class="filter-row">' + ["7 days", "14 days", "30 days"].map(function (item, index) { return '<button class="filter-chip ' + (index === 1 ? "active" : "") + '">' + item + '</button>'; }).join("") + '<button class="button small" style="margin-left:auto">Refresh</button></div><div class="empty-state"><strong>No results yet</strong>Numbers appear once posts are published or ads are running.</div></div>';
+    const days = state.analyticsDays || 14;
+    const since = Date.now() - days * 86400000;
+    const goals = state.goals.filter(goal => new Date(goal.createdAt).getTime() >= since);
+    const tasks = goals.flatMap(goal => goal.tasks || []);
+    return '<div class="page">' + pageHeader("Analytics", ui("Çalışma alanındaki gerçek görev ilerlemesi. Harici reklam ve sosyal medya metrikleri henüz bağlı değil.", "Actual workspace progress. External ad and social metrics are not connected.")) + '<div class="filter-row">' + [7,14,30].map(value => '<button class="filter-chip ' + (days === value ? 'active' : '') + '" data-report-days="' + value + '" data-report="analytics">' + value + ' ' + ui("gün", "days") + '</button>').join("") + '</div><div class="metric-grid">' + [[ui("HEDEFLER", "GOALS"),goals.length],[ui("TAMAMLANAN ADIMLAR", "COMPLETED STEPS"),tasks.filter(t=>t.status === "Done").length],[ui("İLGİ GEREKİYOR", "NEEDS ATTENTION"),tasks.filter(t=>t.status === "Needs attention").length]].map(([label,value]) => '<div class="metric"><div class="metric-label">' + label + '</div><div class="metric-value">' + value + '</div></div>').join("") + '</div></div>';
   }
+
 
   function renderEmployees() {
     const rows = state.employees.map(function (person) {
@@ -894,6 +1006,11 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   async function sendEmployeeMessage(employeeId, message) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
+    if (state.emergency || state.dmPending[employeeId]) return;
     const person = employee(employeeId);
     if (!person || !message) return;
     if (!Array.isArray(state.directMessages[person.id])) state.directMessages[person.id] = [];
@@ -919,11 +1036,14 @@ import { createWorkspaceStore } from "./workspace-store.js";
         { role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Reply as this employee in a direct internal chat. Be helpful, concise, and honest about what you have or have not done. Do not claim external actions or tool use. Standing instructions: " + (person.instructions || "None") + "\n\n" + workspaceModelContext() },
         ...history
       ] });
+      if (!isCurrent()) return;
       thread.push({ role: "assistant", content: response.text, createdAt: new Date().toISOString() });
       addActivity(person.name + " replied to a direct message.", "message");
     } catch (error) {
+      if (!isCurrent()) return;
       thread.push({ role: "system", content: "The model could not reply: " + error.message, createdAt: new Date().toISOString() });
     } finally {
+      if (!isCurrent()) return;
       state.dmPending[person.id] = false;
       persist();
       render();
@@ -939,7 +1059,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
     const route = state.serverRoutes[person.id];
     const keyExists = Boolean(route && route.keyConfigured);
     const routeMatches = Boolean(route && route.provider === person.provider && route.model === person.model && route.baseUrl === person.baseUrl);
-    const routeState = !state.apiOnline ? "Local runtime is offline" : routeMatches && (keyExists || person.provider === "Ollama" || person.provider === "LM Studio") ? "Route ready" : "Save this route to the local runtime";
+    const routeState = !state.apiOnline ? "Model runtime is offline" : routeMatches && (keyExists || person.provider === "Ollama" || person.provider === "LM Studio") ? "Route ready" : "Save this route to the local runtime";
     const employeeTasks = state.tasks.filter(function (task) { return task.assigneeId === person.id || task.assignee === person.name; });
     const latestTasks = employeeTasks.slice(0, 5);
     const currentTask = employeeTasks.find(function (task) { return task.status === "Running"; }) || employeeTasks.find(function (task) { return task.status === "Planned"; });
@@ -953,7 +1073,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
       return '<button class="employee-profile-tab ' + (active ? "active" : "") + '" type="button" role="tab" aria-selected="' + active + '" data-employee-profile-tab="' + tab + '">' + label + (tab === "messages" && state.directMessages[person.id]?.length ? '<span class="employee-tab-count">' + state.directMessages[person.id].length + '</span>' : '') + '</button>';
     }).join("");
     const overview = '<div class="employee-overview-grid"><div class="employee-overview-main"><section class="employee-panel employee-current-work"><div class="employee-panel-heading"><div><span class="employee-kicker">CURRENT ASSIGNMENT</span><h2>' + (currentTask ? esc(currentTask.title) : "No active assignment") + '</h2></div><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span></div><p>' + (currentTask ? esc(currentTask.deliverable || "This employee is assigned to this task.") : person.status === "Offline" ? "This employee is currently unavailable." : "When the Manager assigns work, the live task will show here.") + '</p>' + (currentTask ? '<button class="button small employee-open-task" type="button" data-action="view-task" data-task="' + esc(currentTask.id) + '">Open assignment <span aria-hidden="true">↗</span></button>' : '') + '</section><section class="employee-panel employee-task-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORK HISTORY</span><h2>Recent tasks</h2></div><span class="employee-panel-count">' + employeeTasks.length + '</span></div><div class="employee-task-list">' + taskRows + '</div></section></div><aside class="employee-overview-aside"><section class="employee-panel employee-summary-panel"><span class="employee-kicker">EMPLOYEE PROFILE</span><dl><div><dt>Department</dt><dd>' + esc(person.department) + '</dd></div><div><dt>Role</dt><dd>' + esc(person.role) + '</dd></div><div><dt>Model tier</dt><dd>' + esc(person.tier) + '</dd></div><div><dt>Provider</dt><dd>' + esc(person.provider || "Not configured") + '</dd></div></dl></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">SKILLS</span><h2>Specialties</h2></div></div><p class="employee-skill-copy">' + esc(person.skills || "No skills listed") + '</p></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">CAPABILITIES</span><h2>Access profile</h2></div></div><div class="capability-list">' + permissionMarkup + '</div><p class="employee-config-note">Planned permissions only; tool access and approval checks are not connected.</p></section></aside></div>';
-    const configuration = '<div class="employee-configuration-grid"><section class="employee-panel employee-route-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">MODEL ROUTING</span><h2>Provider & model</h2></div><span class="employee-route-state ' + (routeMatches && state.apiOnline ? "ready" : "") + '"><i></i>' + esc(routeState) + '</span></div><p class="employee-panel-description">Choose the model route this employee uses. Keys stay in the local runtime.</p><div class="employee-route-fields"><div class="field"><label for="employee-provider">Provider</label><select id="employee-provider" data-provider-for="' + esc(person.id) + '">' + providerOptions + '</select></div><div class="field"><label for="employee-model">Model ID</label><input id="employee-model" value="' + esc(person.model) + '" placeholder="Enter a model ID" data-model-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-url">Base URL</label><input id="employee-url" value="' + esc(baseUrl) + '" placeholder="https://…" data-url-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-key">API key</label><input id="employee-key" type="password" placeholder="' + (keyExists ? "Key configured in local runtime" : "Enter key for this session") + '" autocomplete="off"><span class="field-help">The key is held in local runtime memory and cleared when the server exits. Prompts are sent to the selected provider.</span></div></div><div class="employee-form-actions"><button class="button primary" type="button" data-action="save-provider" data-employee="' + esc(person.id) + '">Save route</button>' + (keyExists ? '<button class="button" type="button" data-action="clear-provider-key" data-employee="' + esc(person.id) + '">Clear key</button>' : '') + '</div></section><div class="employee-configuration-side"><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">EMPLOYEE PROFILE</span><h2>Identity</h2></div></div><div class="field"><label for="employee-name">Display name</label><input id="employee-name" value="' + esc(person.name) + '" data-name-for="' + esc(person.id) + '"></div><button class="button" type="button" data-action="save-name" data-employee="' + esc(person.id) + '">Save name</button></section><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORKING AGREEMENT</span><h2>Standing instructions</h2></div></div><p class="employee-panel-description">Applied to every task this employee works on.</p><textarea class="employee-instructions" id="employee-instructions" placeholder="Add instructions for this employee…">' + esc(person.instructions || "") + '</textarea><button class="button" type="button" data-action="save-instructions" data-employee="' + esc(person.id) + '">Save instructions</button></section></div></div>';
+    const configuration = '<div class="employee-configuration-grid"><section class="employee-panel employee-route-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">MODEL ROUTING</span><h2>Provider & model</h2></div><span class="employee-route-state ' + (routeMatches && state.apiOnline ? "ready" : "") + '"><i></i>' + esc(routeState) + '</span></div><p class="employee-panel-description">Choose the model route this employee uses. Keys stay in this tab until it closes.</p><div class="employee-route-fields"><div class="field"><label for="employee-provider">Provider</label><select id="employee-provider" data-provider-for="' + esc(person.id) + '">' + providerOptions + '</select></div><div class="field"><label for="employee-model">Model ID</label><input id="employee-model" value="' + esc(person.model) + '" placeholder="Enter a model ID" data-model-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-url">Base URL</label><input id="employee-url" value="' + esc(baseUrl) + '" placeholder="https://…" data-url-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-key">API key</label><input id="employee-key" type="password" placeholder="' + (keyExists ? "Key configured in local runtime" : "Enter key for this session") + '" autocomplete="off"><span class="field-help">The key stays in this tab until it closes. Model requests send it securely through the runtime to your selected provider. It is not saved to your account.</span></div></div><div class="employee-form-actions"><button class="button primary" type="button" data-action="save-provider" data-employee="' + esc(person.id) + '">Save route</button>' + (keyExists ? '<button class="button" type="button" data-action="clear-provider-key" data-employee="' + esc(person.id) + '">Clear key</button>' : '') + '</div></section><div class="employee-configuration-side"><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">EMPLOYEE PROFILE</span><h2>Identity</h2></div></div><div class="field"><label for="employee-name">Display name</label><input id="employee-name" value="' + esc(person.name) + '" data-name-for="' + esc(person.id) + '"></div><button class="button" type="button" data-action="save-name" data-employee="' + esc(person.id) + '">Save name</button></section><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORKING AGREEMENT</span><h2>Standing instructions</h2></div></div><p class="employee-panel-description">Applied to every task this employee works on.</p><textarea class="employee-instructions" id="employee-instructions" placeholder="Add instructions for this employee…">' + esc(person.instructions || "") + '</textarea><button class="button" type="button" data-action="save-instructions" data-employee="' + esc(person.id) + '">Save instructions</button></section></div></div>';
     const activeTab = state.employeeProfileTab || "overview";
     const tabContent = activeTab === "messages" ? '<div class="employee-message-view">' + renderEmployeeChat(person) + '</div>' : activeTab === "configuration" ? configuration : overview;
     return '<div class="page employee-detail-page"><div class="employee-page-toolbar"><button class="employee-back-button" type="button" data-action="back-employees"><span aria-hidden="true">←</span> All employees</button><span class="employee-page-caption">TEAM MEMBER / ' + esc(person.department) + '</span></div><header class="employee-hero" style="--employee-accent:' + esc(getDepartmentColor(person.department)) + '"><div class="employee-identity">' + employeeDot(person, "employee-avatar") + '<div class="employee-identity-copy"><span class="employee-kicker">' + esc(person.department) + ' · ' + esc(person.tier) + ' MODEL</span><h1>' + esc(person.name) + '</h1><p>' + esc(person.role) + '</p></div></div><div class="employee-hero-status"><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span><span class="employee-hero-route"><i class="' + (routeMatches && state.apiOnline ? "ready" : "") + '"></i>' + esc(routeState) + '</span></div></header><nav class="employee-profile-tabs" role="tablist" aria-label="Employee details">' + tabs + '</nav><section class="employee-profile-content" role="tabpanel">' + tabContent + '</section></div>';
@@ -971,6 +1091,21 @@ import { createWorkspaceStore } from "./workspace-store.js";
   ];
   const CATEGORIES = ["Popular", "Ads & analytics", "Email", "Calendar", "Documents", "Social", "Commerce", "CRM", "Projects", "Design & web", "Chat"];
 
+  async function connectIntegration(name) {
+    try {
+      const result = await apiRequest("/api/integrations", {integration: name});
+      showModal(ui("Hesabını Composio ile bağla", "Connect your account with Composio"), '<p>' + ui("Composio izin ekranında istenen erişimleri incele. Bağlantı bu Codlyio hesabına ve çalışma alanına ait olacak.", "Review the requested access on Composio. This connection belongs to this Codlyio account and workspace.") + '</p><a class="button primary" target="_blank" rel="noopener noreferrer" href="' + esc(result.redirectUrl) + '">' + ui("Composio’da devam et", "Continue in Composio") + '</a>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>');
+    } catch(error) { showModal("Composio", '<p>' + esc(error.message) + '</p>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>'); }
+  }
+  async function refreshIntegrations() {
+    try {
+      const result = await apiRequest("/api/integrations");
+      state.integrationAccounts = result.accounts;
+      state.integrationNotice = result.hasMore ? ui("İlk 100 bağlantı gösteriliyor.", "Showing the first 100 connections.") : ui("Bağlantılar güncellendi.", "Connections refreshed.");
+      render();
+    } catch(error) { state.integrationNotice = error.message; render(); }
+  }
+
   function renderIntegrations() {
     const categories = CATEGORIES.map(function (category) { return '<button class="filter-chip ' + (state.integrationCategory === category ? "active" : "") + '" data-integration-category="' + esc(category) + '">' + esc(category) + '</button>'; }).join("");
     const matches = INTEGRATIONS.filter(function (item) {
@@ -978,7 +1113,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
       const searchMatch = (item[0] + " " + item[1]).toLowerCase().includes(state.integrationSearch.toLowerCase());
       return categoryMatch && searchMatch;
     });
-    return '<div class="page">' + pageHeader("Integrations", "Connect the apps your employees use. In a real runtime, sending or changing data should require approval.") + '<div class="card" style="margin-bottom:15px"><h3>1,000+ apps</h3><p>Browse app categories or search for a connection. This local prototype does not request OAuth access.</p></div><div class="tabs">' + categories + '</div><div class="search-row"><input class="search-input" id="integration-search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + matches.map(function (item) { return '<article class="integration-card"><div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p></div><button class="button small" data-action="connect-integration" data-integration="' + esc(item[0]) + '">Connect</button></article>'; }).join("") + '</div><div class="demo-note" style="margin-top:12px">Connections are visual placeholders in this prototype.</div></div>';
+    return '<div class="page">' + pageHeader("Integrations", "Connect apps through Composio. Each connection is scoped to this account and workspace.", '<button class="button" data-action="refresh-integrations">' + ui("Bağlantıları yenile", "Refresh connections") + '</button>') + '<p role="status">' + esc(state.integrationNotice || "") + '</p>' + ((state.integrationAccounts || []).length ? '<section class="card">' + state.integrationAccounts.map(account => '<div class="setting-row"><strong>' + esc(account.toolkit) + '</strong><span>' + esc(account.status) + '</span></div>').join("") + '</section>' : "") + '<div class="card" style="margin-bottom:15px"><h3>1,000+ apps</h3><p>Connections use Composio. Authorize each app before use.</p></div><div class="tabs">' + categories + '</div><div class="search-row"><input class="search-input" id="integration-search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + matches.map(function (item) { return '<article class="integration-card"><div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p></div><button class="button small" data-action="connect-integration" data-integration="' + esc(item[0]) + '">Connection setup</button></article>'; }).join("") + '</div><div class="demo-note" style="margin-top:12px">Connecting an account does not start external actions. Tool execution is not enabled yet.</div></div>';
   }
 
   function renderWorkflows() {
@@ -987,9 +1122,13 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   function renderUsage() {
-    const used = Math.min(500, state.goals.length * 18);
-    return '<div class="page">' + pageHeader("Usage", "Provider calls are routed directly. Token costs, subscription credits and ad spend are not measured in this prototype.") + '<div class="filter-row"><button class="filter-chip">Last 7 days</button><button class="filter-chip active">Last 30 days</button><button class="filter-chip">Last 90 days</button></div><div class="metric-grid"><div class="metric"><div class="metric-label">SUBSCRIPTION</div><div class="metric-value">Local</div></div><div class="metric"><div class="metric-label">MODEL RUNS</div><div class="metric-value">' + state.goals.reduce(function (sum, goal) { return sum + (Array.isArray(goal.tasks) ? goal.tasks.filter(function (task) { return task.status === "Done"; }).length : 0); }, 0) + '</div></div><div class="metric"><div class="metric-label">MEDIA USAGE</div><div class="metric-value">—</div></div><div class="metric"><div class="metric-label">AD SPEND THIS WEEK</div><div class="metric-value">—</div></div></div><section class="card"><div class="section-title">LOCAL MODEL ROUTING</div><div class="setting-row"><span>Configured employee routes</span><span>' + Object.keys(state.serverRoutes).length + '</span></div><div class="setting-row"><span>Runtime status</span><span>' + (state.apiOnline ? "Ready" : "Offline") + '</span></div><p class="field-help">Provider-specific token usage is not shown yet. Usage values are not billed by Codly Office.</p></section><div class="card-grid" style="margin-top:12px"><section class="card"><div class="section-title">BY CATEGORY</div><p class="muted">Detailed usage reporting is not implemented.</p></section><section class="card"><div class="section-title">BY EMPLOYEE</div><p class="muted">Detailed usage reporting is not implemented.</p></section><section class="card"><div class="section-title">BUDGET CEILINGS</div><p class="muted">Budget enforcement is not implemented.</p></section></div></div>';
+    const days = state.usageDays || 30;
+    const calls = (state.modelUsage || []).filter(call => new Date(call.time).getTime() >= Date.now() - days * 86400000);
+    const tokens = calls.reduce((sum,call) => sum + usageTokens(call.usage), 0);
+    const byEmployee = state.employees.map(person => { const own = calls.filter(c=>c.employeeId === person.id); return '<div class="setting-row"><span>' + esc(person.name) + '</span><span>' + own.length + ' ' + ui("istek", "calls") + ' · ' + own.reduce((sum,c)=>sum+usageTokens(c.usage),0).toLocaleString(studioLocale()) + ' tokens</span></div>'; }).join("");
+    return '<div class="page">' + pageHeader("Usage", ui("Sağlayıcının başarılı yanıtlarda bildirdiği token kullanımı. Para tutarı veya kredi tahmini yapılmaz; başarısız istekler sağlayıcıda ücretlenmiş olabilir.", "Token usage reported by successful provider responses. No price or credit estimates; failed requests may still be billed by the provider.")) + '<div class="filter-row">' + [7,30,90].map(value => '<button class="filter-chip ' + (days === value ? 'active' : '') + '" data-report-days="' + value + '" data-report="usage">' + value + ' ' + ui("gün", "days") + '</button>').join("") + '</div><div class="metric-grid"><div class="metric"><div class="metric-label">' + ui("MODEL İSTEKLERİ", "MODEL CALLS") + '</div><div class="metric-value">' + calls.length + '</div></div><div class="metric"><div class="metric-label">TOKENS</div><div class="metric-value">' + tokens.toLocaleString(studioLocale()) + '</div></div></div><section class="card">' + byEmployee + '</section></div>';
   }
+
 
   const SETTINGS_TABS = ["General", "Language & market", "Brand", "Autonomy & policies", "Keys", "Budgets", "Plan", "Emergency stop"];
 
@@ -1012,13 +1151,14 @@ import { createWorkspaceStore } from "./workspace-store.js";
       const mode = state.settings.autonomy || "Approval mode";
       content = '<h2>Autonomy mode</h2><div class="card-grid">' + ["Approval mode", "Guarded autopilot", "Full autopilot"].map(function (option) { return '<button class="card autonomy-card ' + (mode === option ? "selected" : "") + '" data-autonomy="' + esc(option) + '" style="text-align:left;cursor:pointer"><h3>' + esc(option) + '</h3><p>' + (option === "Approval mode" ? "Every risky or external action waits for your approval." : option === "Guarded autopilot" ? "The team works within the permissions and limits you set." : "Broader automation with budget, security and isolation limits.") + '</p></button>'; }).join("") + '</div><h2 style="margin-top:22px">Policies</h2>' + [["Publish social posts without approval", "publishNoApproval"], ["Deploy previews automatically", "autoPreviews"], ["Always require approval for production deploys", "productionApproval"]].map(function (row) { return '<div class="setting-row"><span>' + row[0] + '</span><button class="switch ' + (state.settings[row[1]] ? "on" : "") + '" data-setting-switch="' + row[1] + '"></button></div>'; }).join("") + '<div class="demo-note">Model text tasks run locally through this runtime. Tools, integrations, budgets and external actions are not connected yet.</div>';
     } else if (state.settingsTab === "Keys") {
-      content = '<h2>Provider keys</h2><div class="callout">Employee API keys are held in the local runtime process memory and cleared when it exits. They are not encrypted or saved to disk yet. Model prompts go to the provider configured for that employee.</div><div class="card"><h3>AI providers</h3><p>Assign each employee a separate model and endpoint from their profile. Local Ollama and LM Studio routes do not need a cloud API key.</p><div class="card-meta"><button class="button small" data-page="employees">Open employees</button></div></div><div class="card-grid" style="margin-top:12px">' + PROVIDERS.map(function (provider) { return '<article class="card"><p class="eyebrow">PROVIDER</p><h3>' + esc(provider) + '</h3><p>Available as a model route for an employee.</p></article>'; }).join("") + '</div>';
+      content = '<h2>Provider keys</h2><div class="callout">Employee API keys stay in this browser tab until it closes. They are sent with model requests to the runtime and your selected provider. They are never saved to disk or to your account. Model prompts go to the provider configured for that employee.</div><div class="card"><h3>AI providers</h3><p>Assign each employee a separate model and endpoint from their profile. Local Ollama and LM Studio routes do not need a cloud API key.</p><div class="card-meta"><button class="button small" data-page="employees">Open employees</button></div></div><div class="card-grid" style="margin-top:12px">' + PROVIDERS.map(function (provider) { return '<article class="card"><p class="eyebrow">PROVIDER</p><h3>' + esc(provider) + '</h3><p>Available as a model route for an employee.</p></article>'; }).join("") + '</div>';
     } else if (state.settingsTab === "Budgets") {
-      content = '<h2>Budget policies</h2><p class="page-subtitle">A maximum is a hard ceiling enforced before an external spend action.</p><div class="card"><div class="field"><label>Applies to</label><select data-budget-kind><option>Agent spend</option><option>Media spend</option><option>Ad spend</option></select></div><div class="model-grid"><div class="field"><label>Weekly maximum</label><input type="number" placeholder="0"></div><div class="field"><label>Daily maximum</label><input type="number" placeholder="0"></div><div class="field"><label>Per-campaign maximum</label><input type="number" placeholder="0"></div><div class="field"><label>Single action maximum</label><input type="number" placeholder="0"></div></div><button class="button" data-action="save-budget">Save policy</button></div>';
+      content = '<h2>' + ui("Bütçe sınırları", "Budget limits") + '</h2><p>' + ui("USD cinsinden üst sınırlar. Kesin maliyet sağlayıcı tarafından bildirilmediği için para sınırı tanımlıyken yeni model istekleri engellenir. Sınırsız kullanım için alanları boş bırak.", "USD ceilings. Because exact cost is not reported by the provider, new model calls are blocked while a monetary ceiling is set. Leave fields empty for unrestricted usage.") + '</p><div class="card">' + [["daily",ui("Günlük üst sınır", "Daily ceiling")],["weekly",ui("Haftalık üst sınır", "Weekly ceiling")],["action",ui("Tek işlem üst sınırı", "Per-action ceiling")]].map(([key,label]) => '<div class="field"><label for="budget-' + key + '">' + label + '</label><input id="budget-' + key + '" data-budget-field="' + key + '" type="number" min="0" step="0.01" value="' + esc(state.settings.budgets?.[key] ?? '') + '"></div>').join("") + '<button class="button" data-action="save-budget">' + ui("Sınırları kaydet", "Save limits") + '</button></div>';
+
     } else if (state.settingsTab === "Plan") {
       content = '<h2>Plan</h2><p class="eyebrow">CURRENT PLAN</p><div class="card" style="max-width:420px;margin-bottom:18px"><h3>Free</h3><p>500 credits every month</p></div><p class="eyebrow">REFERENCE PRICES OBSERVED 16 OCT 2026</p><div class="card-grid"><article class="card"><h3>Pro</h3><p>399.90 USD / month</p><p>25,000 credits and 15,000 media credits every month</p></article>' + [["2,000 credits", "$19.90"], ["5,000 credits", "$69.90"], ["10,000 credits", "$89.90"], ["20,000 credits", "$129.90"]].map(function (item) { return '<article class="card"><h3>' + item[0] + '</h3><p>' + item[1] + '</p></article>'; }).join("") + '</div><div class="demo-note">This is a reference page only; no billing or purchase actions are implemented.</div>';
     } else {
-      content = '<h2>Emergency stop</h2><div class="callout">Stops additional model task starts after the current provider request finishes. Workflow schedules are local drafts and no external actions are connected.</div>' + settingRow("Current state", state.emergency ? "Stopped" : "Running") + '<button class="button danger" data-action="stop-all">Stop all</button>';
+      content = '<h2>Emergency stop</h2><div class="callout">Stops additional model task starts after the current provider request finishes. Workflow schedules are local drafts and no external actions are connected.</div>' + settingRow("Current state", state.emergency ? "Stopped" : "Running") + '<button class="button danger" data-action="stop-all">Stop all</button>' + (state.emergency ? '<button class="button" data-action="resume-work">Resume work</button>' : '');
     }
     return '<div class="page">' + pageHeader("Settings", "Workspace, model routing, policies and safety boundaries.") + '<div class="settings-layout"><nav class="settings-tabs">' + tabs + '</nav><section class="settings-content">' + content + '</section></div></div>';
   }
@@ -1026,7 +1166,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
   function render() {
     document.querySelectorAll(".nav-item[data-page]").forEach(function (item) { item.classList.toggle("active", item.dataset.page === state.currentPage || (state.currentPage === "employee" && item.dataset.page === "employees")); });
     const approvalCount = document.getElementById("approval-count");
-    approvalCount.classList.add("hidden");
+    const waitingPlans = state.goals.filter(goal => !goal.approvedAt && goal.status === "Planned").length;
+    approvalCount.classList.toggle("hidden", !waitingPlans);
+    approvalCount.textContent = String(waitingPlans);
     let html = "";
     switch (state.currentPage) {
       case "office": html = renderOffice(); break;
@@ -1050,7 +1192,9 @@ import { createWorkspaceStore } from "./workspace-store.js";
       case "settings": html = renderSettings(); break;
       default: html = renderOffice();
     }
+    const previousManagerScroll = document.querySelector(".manager-scroll")?.scrollTop || 0;
     view.innerHTML = html;
+    syncNotice();
     const workspaceSwitch = document.getElementById("workspace-switch");
     const accountButton = document.getElementById("account-menu");
     if (workspaceSwitch) {
@@ -1063,14 +1207,18 @@ import { createWorkspaceStore } from "./workspace-store.js";
       accountButton.textContent = cloudUser && cloudUser.email ? cloudUser.email.slice(0, 1).toUpperCase() : "Y";
       accountButton.title = cloudUser ? cloudUser.email : "Local profile";
     }
+    const managerScroll = document.querySelector(".manager-scroll");
+    if (managerScroll && state.managerTab !== "activity") managerScroll.scrollTop = state.busyManager ? 0 : previousManagerScroll;
     const dmThread = document.querySelector(".dm-thread");
     if (dmThread) dmThread.scrollTop = dmThread.scrollHeight;
+    const stopButton = document.getElementById("stop-all");
+    if (stopButton) { stopButton.dataset.action = state.emergency ? "resume-work" : "stop-all"; stopButton.textContent = state.emergency ? ui("Çalışmaya devam et", "Resume work") : ui("Tümünü durdur", "Stop all"); }
     const runtimeMode = document.getElementById("runtime-mode");
     const runtimeIndicator = document.getElementById("runtime-indicator");
     const runtimeDot = document.getElementById("runtime-dot");
     const runtimePillDot = document.getElementById("runtime-pill-dot");
-    if (runtimeMode) runtimeMode.textContent = state.apiOnline ? "Local runtime ready" : "Runtime offline";
-    if (runtimeIndicator) runtimeIndicator.lastChild.textContent = state.apiOnline ? " Local runtime" : " Offline";
+    if (runtimeMode) runtimeMode.textContent = state.apiOnline ? (state.runtimeMode === "cloud" ? "Cloud runtime ready" : "Local runtime ready") : "Runtime offline";
+    if (runtimeIndicator) runtimeIndicator.lastChild.textContent = state.apiOnline ? (state.runtimeMode === "cloud" ? " Online" : " Local runtime") : " Offline";
     [runtimeDot, runtimePillDot].forEach(function (dot) { if (dot) dot.classList.toggle("offline", !state.apiOnline); });
     const officeScene = document.getElementById("office-3d");
     if (officeScene) {
@@ -1134,59 +1282,30 @@ import { createWorkspaceStore } from "./workspace-store.js";
     if (input && button) button.disabled = !input.value.trim() || state.emergency || state.busyManager || Boolean(state.runningGoalId);
   }
 
-  function parseManagerPlan(rawText) {
-    const raw = String(rawText || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-    let plan;
-    try { plan = JSON.parse(raw); }
-    catch (error) {
-      const start = raw.indexOf("{");
-      const end = raw.lastIndexOf("}");
-      if (start < 0 || end <= start) throw new Error("Manager did not return a JSON task plan. Try again with a more specific outcome.");
-      try { plan = JSON.parse(raw.slice(start, end + 1)); }
-      catch (parseError) { throw new Error("Manager returned an unreadable task plan. Try again."); }
-    }
-    if (!plan || !Array.isArray(plan.tasks) || !plan.tasks.length) throw new Error("Manager's plan did not include any tasks.");
-    const tasks = plan.tasks.slice(0, 8).map(function (item, index) {
-      const assigneeValue = String(item.assigneeId || item.assignee || "").trim().toLowerCase();
-      const person = state.employees.find(function (candidate) {
-        return candidate.id.toLowerCase() === assigneeValue || candidate.name.trim().toLowerCase() === assigneeValue;
-      });
-      if (!person) throw new Error("Manager assigned a task to an unknown employee. Review the team names and retry.");
-      const title = String(item.title || "").trim();
-      if (!title) throw new Error("Manager returned a task without a title.");
-      return {
-        id: "task-" + Date.now() + "-" + index,
-        goalId: "goal-" + Date.now(),
-        title: title.slice(0, 240),
-        deliverable: String(item.deliverable || "").trim().slice(0, 1200),
-        assigneeId: person.id,
-        assignee: person.name,
-        department: person.department,
-        status: "Planned",
-        output: "",
-        error: ""
-      };
-    });
-    return { summary: String(plan.summary || "The Manager created a team plan.").trim().slice(0, 1200), tasks: tasks };
-  }
+  function parseManagerPlan(rawText) { return parseTeamPlan(rawText, state.employees); }
 
   async function submitGoal(prompt) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
     const clean = String(prompt || "").trim();
     if (!clean) return;
     if (state.emergency) { toast("Emergency stop is on. New tasks are paused."); return; }
     if (handleOfficeIntent(clean)) return;
     if (state.busyManager || state.runningGoalId) return;
-    if (!state.apiOnline) { toast("Start the local runtime with npm start first."); return; }
     const manager = employee("staff-0");
     if (!manager || !routeReady(manager)) { toast("Configure a provider, model and API key for Manager under Employees first."); return; }
+    const scroll = document.querySelector(".manager-scroll"); if (scroll) scroll.scrollTop = 0;
     state.busyManager = true;
     render();
     const employees = state.employees.map(function (person) {
       return { id: person.id, name: person.name, role: person.role, department: person.department, skills: person.skills };
     });
-    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 2 to 6 text-only tasks. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. Do not request or perform external actions. Return only valid JSON in this shape: {\"summary\":\"short plan summary\",\"tasks\":[{\"title\":\"task title\",\"assigneeId\":\"staff-1\",\"deliverable\":\"what this employee should return\"}]}. Team: " + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
+    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 3 to 12 concrete text deliverables. Include research, product, design, implementation specification and review only when relevant. Use the workspace language. Each task has dependsOn: an array of earlier 1-based step numbers, or [] for independent work. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. Do not request or perform external actions. Return only valid JSON in this shape: {\"summary\":\"short plan summary\",\"tasks\":[{\"title\":\"task title\",\"assigneeId\":\"staff-1\",\"deliverable\":\"what this employee should return\"}]}. Team: " + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
     try {
       const result = await apiRequest("/api/chat", { employeeId: manager.id, messages: [{ role: "system", content: system }, { role: "user", content: clean }] });
+      if (!isCurrent()) return;
       const parsed = parseManagerPlan(result.text);
       const goalId = "goal-" + Date.now();
       const tasks = parsed.tasks.map(function (task) { task.goalId = goalId; return task; });
@@ -1197,8 +1316,10 @@ import { createWorkspaceStore } from "./workspace-store.js";
       persist();
       toast("Manager plan is ready. Review it, then choose Run team.");
     } catch (error) {
+      if (!isCurrent()) return;
       toast("Manager could not create the plan: " + error.message);
     } finally {
+      if (!isCurrent()) return;
       state.busyManager = false;
       render();
     }
@@ -1288,6 +1409,10 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   async function runMeetingDiscussion(session) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
     const speakers = session.participantIds.map(employee).filter(function (person) { return person && person.id !== "staff-0" && routeReady(person); });
     const manager = employee("staff-0");
     const notes = [];
@@ -1304,7 +1429,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
     }
 
     for (const person of speakers) {
-      if (state.officeActivity !== session) return;
+      if (state.officeActivity !== session || state.emergency) return;
       person.status = "Speaking";
       session.speakerId = person.id;
       render();
@@ -1314,19 +1439,21 @@ import { createWorkspaceStore } from "./workspace-store.js";
           { role: "system", content: "You are " + person.name + ", " + person.role + ". You are in a short internal team meeting. Give one useful point, one recommendation, and any risk. Stay within 100 words. Do not claim to use tools or change external systems.\n\n" + workspaceModelContext() },
           { role: "user", content: "Meeting topic: " + session.subject + (prior ? "\n\nTeam discussion so far:\n" + prior : "") + "\n\nShare your contribution for the team." }
         ] });
+      if (!isCurrent()) return;
         notes.push({ name: person.name, text: response.text });
         addActivity(person.name + " spoke in the meeting: " + session.subject, "meeting");
       } catch (error) {
+      if (!isCurrent()) return;
         notes.push({ name: person.name, text: "Could not join the discussion: " + error.message });
       }
-      if (state.officeActivity !== session) return;
+      if (state.officeActivity !== session || state.emergency) return;
       person.status = "Meeting";
       session.speakerId = "";
       render();
     }
 
     let summary = "";
-    if (manager && routeReady(manager) && state.officeActivity === session) {
+    if (!state.emergency && manager && routeReady(manager) && state.officeActivity === session) {
       manager.status = "Speaking";
       session.speakerId = manager.id;
       render();
@@ -1336,10 +1463,12 @@ import { createWorkspaceStore } from "./workspace-store.js";
           { role: "system", content: "You are the team Manager. Summarize this internal meeting in clear, concise notes with decisions and next steps. Do not invent commitments or claim external actions.\n\n" + workspaceModelContext() },
           { role: "user", content: "Meeting topic: " + session.subject + "\n\nAttendee contributions:\n" + transcript }
         ] });
+      if (!isCurrent()) return;
         summary = response.text;
-      } catch (error) { summary = "Meeting summary could not be generated: " + error.message; }
+      } catch (error) {
+      if (!isCurrent()) return; summary = "Meeting summary could not be generated: " + error.message; }
     }
-    if (state.officeActivity !== session) return;
+    if (state.officeActivity !== session || state.emergency) return;
     if (manager && manager.status === "Speaking") manager.status = "Meeting";
     session.speakerId = "";
     const transcript = notes.map(function (note) { return note.name + ":\n" + note.text; }).join("\n\n");
@@ -1377,20 +1506,26 @@ import { createWorkspaceStore } from "./workspace-store.js";
     clearTimeout(ambientCoffeeTimer);
     ambientCoffeeTimer = setTimeout(function () {
       const available = state.employees.some(function (person) { return person.status === "Idle"; });
-      if (!state.emergency && state.currentPage === "office" && !state.officeActivity && !state.runningGoalId && available && Math.random() < 0.28) startCoffeeBreak(true);
+      if (!state.recovering && !cloudRestoreInProgress && !state.emergency && state.currentPage === "office" && !state.officeActivity && !state.runningGoalId && available && Math.random() < 0.28) startCoffeeBreak(true);
       scheduleAmbientCoffee();
     }, 42000);
   }
 
   async function runGoal(goalId) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
     const goal = state.goals.find(function (item) { return item.id === goalId; });
     const manager = employee("staff-0");
     if (!goal || state.runningGoalId || state.emergency) return;
     if (state.officeActivity && state.officeActivity.type === "meeting") { toast("End the team meeting before starting another goal."); return; }
     if (state.officeActivity && state.officeActivity.type === "coffee") finishOfficeActivity(state.officeActivity.id, true);
-    if (!state.apiOnline) { toast("Start the local runtime with npm start first."); return; }
     if (!manager || !routeReady(manager)) { toast("Manager's model route is not available. Reconfigure it before running this team."); return; }
+    const missing = goal.tasks.filter(task => task.status !== "Done").map(task => employee(task.assigneeId)).filter(person => !person || !routeReady(person));
+    if (missing.length) { toast(ui("Plan başlamadan önce atanan tüm çalışanların modellerini ayarla.", "Configure all assigned employees before starting the plan.")); return; }
     state.runningGoalId = goal.id;
+    goal.approvedAt = goal.approvedAt || new Date().toISOString();
     goal.status = "Running";
     persist();
     render();
@@ -1398,6 +1533,11 @@ import { createWorkspaceStore } from "./workspace-store.js";
       for (const task of goal.tasks) {
         if (task.status === "Done") continue;
         if (state.emergency) { task.status = "Needs attention"; task.error = "Emergency stop was enabled before this task started."; syncTask(task); break; }
+        if (unfinishedDependencies(task, goal.tasks).length) {
+          task.status = "Needs attention";
+          task.error = ui("Önceki bağlı adımlar tamamlanmalı.", "Finish the prerequisite steps first.");
+          syncTask(task); persist(); continue;
+        }
         const person = employee(task.assigneeId) || findEmployee(task.assignee);
         if (!person || !routeReady(person)) {
           task.status = "Needs attention";
@@ -1423,21 +1563,25 @@ import { createWorkspaceStore } from "./workspace-store.js";
         const userContent = "Overall outcome: " + goal.title + "\n\n" + instructions + (previousWork ? "\n\nCompleted teammate work:\n" + previousWork : "") + "\n\nReturn your text deliverable. Do not claim you used tools or changed external systems.";
         try {
           const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Do not use tools or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
+      if (!isCurrent()) return;
           task.output = result.text;
+          task.completedAt = new Date().toISOString();
           task.status = "Done";
           addActivity(person.name + " completed: " + task.title, "work");
         } catch (error) {
+      if (!isCurrent()) return;
           task.status = "Needs attention";
           task.error = error.message;
           addActivity(person.name + " needs attention: " + error.message, "system");
         } finally {
+      if (!isCurrent()) return;
           person.status = priorStatus === "Offline" ? "Offline" : "Idle";
           syncTask(task);
           persist();
           render();
         }
       }
-      if (goal.tasks.every(function (task) { return task.status === "Done"; })) {
+      if (!state.emergency && goal.tasks.every(function (task) { return task.status === "Done"; })) {
         addActivity("Manager is reviewing the team's deliverables.", "work");
         render();
         const work = goal.tasks.map(function (task) { return "Task: " + task.title + "\nEmployee: " + task.assignee + "\nDeliverable:\n" + task.output; }).join("\n\n---\n\n");
@@ -1445,6 +1589,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
           { role: "system", content: "You are the Manager. Review the employee deliverables against the user's outcome. Give a concise final report, note gaps honestly, and do not claim external actions.\n\n" + workspaceModelContext() },
           { role: "user", content: "Outcome: " + goal.title + "\n\nEmployee deliverables:\n" + work }
         ] });
+      if (!isCurrent()) return;
         goal.finalReport = review.text;
         goal.status = "Done";
         addActivity("Manager delivered the completed result for: " + goal.title, "goal");
@@ -1452,9 +1597,11 @@ import { createWorkspaceStore } from "./workspace-store.js";
         goal.status = "Needs attention";
       }
     } catch (error) {
+      if (!isCurrent()) return;
       goal.status = "Needs attention";
       addActivity("Team run stopped: " + error.message, "system");
     } finally {
+      if (!isCurrent()) return;
       state.runningGoalId = "";
       persist();
       render();
@@ -1463,6 +1610,10 @@ import { createWorkspaceStore } from "./workspace-store.js";
   }
 
   async function saveEmployeeRoute(employeeId) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
     const person = employee(employeeId);
     if (!person) return;
     const provider = document.getElementById("employee-provider");
@@ -1472,7 +1623,6 @@ import { createWorkspaceStore } from "./workspace-store.js";
     const providerName = provider ? provider.value : "";
     const modelName = model ? model.value.trim() : "";
     const baseUrl = url ? url.value.trim() : "";
-    if (!state.apiOnline) { toast("Start the local runtime with npm start first."); return; }
     if (!providerName || !modelName) { toast("Choose a provider and enter a model ID first."); return; }
     try {
       const result = await apiRequest("/api/routes", {
@@ -1482,26 +1632,35 @@ import { createWorkspaceStore } from "./workspace-store.js";
         baseUrl: baseUrl,
         apiKey: key ? key.value.trim() : ""
       });
+      if (!isCurrent()) return;
       person.provider = providerName;
       person.model = modelName;
-      person.baseUrl = baseUrl;
+      person.baseUrl = result.route.baseUrl;
       state.serverRoutes[person.id] = result.route;
+      state.apiOnline = true;
       if (key) key.value = "";
       persist();
       render();
-      toast("Model route saved in the local runtime.");
+      toast("Model route configured for this workspace and tab.");
     } catch (error) {
+      if (!isCurrent()) return;
       toast("Could not save route: " + error.message);
     }
   }
 
   async function clearProviderKey(employeeId) {
+    const ownerAtStart = cloudUser?.id || "local";
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+
     try {
       const result = await apiRequest("/api/routes/clear-key", { employeeId: employeeId });
+      if (!isCurrent()) return;
       if (result.route) state.serverRoutes[employeeId] = result.route;
       render();
       toast("The in-memory provider key was cleared.");
     } catch (error) {
+      if (!isCurrent()) return;
       toast("Could not clear key: " + error.message);
     }
   }
@@ -1526,6 +1685,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
 
   document.addEventListener("click", function (event) {
     const target = event.target;
+    if (state.recovering) return;
     if (state.workspaceMenuOpen && !target.closest(".workspace-switcher")) {
       state.workspaceMenuOpen = false;
       renderWorkspaceMenu();
@@ -1561,11 +1721,14 @@ import { createWorkspaceStore } from "./workspace-store.js";
       render();
       return;
     }
+    const reportFilter = target.closest("[data-report-days]");
+    if (reportFilter) { state[reportFilter.dataset.report === "usage" ? "usageDays" : "analyticsDays"] = Number(reportFilter.dataset.reportDays); render(); return; }
     const action = target.closest("[data-action]");
     if (action) {
       const name = action.dataset.action;
       if (name === "close-modal" || (name === "backdrop-close" && target === action)) closeModal();
       else if (name === "sign-out") {
+        if (!canChangeWorkspace()) return;
         if (workspaceStore) workspaceStore.signOut().catch(function (error) { toast("Could not sign out: " + error.message); });
         closeModal();
       }
@@ -1586,7 +1749,13 @@ import { createWorkspaceStore } from "./workspace-store.js";
       else if (name === "toggle-team-list") { state.teamListOpen = !state.teamListOpen; render(); }
       else if (name === "toggle-manager-panel") { state.managerPanelOpen = !state.managerPanelOpen; render(); }
       else if (name === "back-employees") navTo("employees");
+      else if (name === "recover-sync") { recoverSync(); return; }
+      else if (name === "resume-work") { state.emergency = false; persist(); render(); }
       else if (name === "run-goal") { runGoal(action.dataset.goal); return; }
+      else if (name === "download-output") {
+        const task = state.tasks.find(item => item.id === action.dataset.task);
+        if (task?.output) { const url = URL.createObjectURL(new Blob([task.title + "\n\n" + task.output], {type:"text/plain;charset=utf-8"})); const link = document.createElement("a"); link.href = url; link.download = "codlyio-" + task.id + ".txt"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      }
       else if (name === "view-task") { viewTask(action.dataset.task); return; }
       else if (name === "save-instructions") {
         const person = employee(action.dataset.employee);
@@ -1619,7 +1788,8 @@ import { createWorkspaceStore } from "./workspace-store.js";
         state.workflows.forEach(function (workflow) { workflow.active = false; });
         addActivity("Emergency stop enabled. No additional task will start after the current model request finishes.", "system");
         persist(); closeModal(); render(); toast("The team will stop after the current model request.");
-      } else if (name === "connect-integration") toast(action.dataset.integration + " is a placeholder; OAuth is not connected.");
+      } else if (name === "connect-integration") { connectIntegration(action.dataset.integration); return; }
+      else if (name === "refresh-integrations") { refreshIntegrations(); return; }
       else if (name === "toggle-workflow") {
         const workflow = state.workflows.find(function (item) { return item.id === action.dataset.workflow; });
         if (workflow) { workflow.active = !workflow.active && !state.emergency; persist(); render(); }
@@ -1647,7 +1817,14 @@ import { createWorkspaceStore } from "./workspace-store.js";
       } else if (name === "save-brand") {
         document.querySelectorAll("[data-setting-field]").forEach(function (field) { state.settings[field.dataset.settingField] = field.value; });
         persist(); toast(cloudUser ? "Brand profile saved; syncing." : "Brand profile saved locally.");
-      } else if (name === "save-budget") toast("Budget limits are not enforced by this UI-only prototype.");
+      } else if (name === "save-budget") {
+        const budgets = {};
+        for (const input of document.querySelectorAll("[data-budget-field]")) {
+          if (!input.validity.valid) { input.reportValidity(); return; }
+          if (input.value !== "") budgets[input.dataset.budgetField] = Number(input.value);
+        }
+        state.settings.budgets = budgets; persist(); render(); toast(ui("Bütçe sınırları kaydedildi.", "Budget limits saved."));
+      }
       return;
     }
     const managerTab = target.closest("[data-manager-tab]");
@@ -1677,13 +1854,13 @@ import { createWorkspaceStore } from "./workspace-store.js";
     const switchButton = target.closest("[data-setting-switch]");
     if (switchButton) {
       const key = switchButton.dataset.settingSwitch;
-      state.settings[key] = !state.settings[key];
+      state.settings[key] = key === "showSystemEvents" ? state.settings[key] === false : !state.settings[key];
       persist(); render(); return;
     }
     if (target.closest("#notifications-button")) toast("No new notifications.");
     if (target.closest("#account-menu")) {
       if (cloudUser) {
-        showModal("Account", '<p class="page-subtitle">Signed in as <strong>' + esc(cloudUser.email || "") + '</strong></p><div class="setting-row"><span>Workspace sync</span><span>' + esc(cloudSyncStatus) + '</span></div><p class="field-help">Model provider keys stay on this device’s local runtime.</p>', '<div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button danger" data-action="sign-out">Sign out</button></div>');
+        showModal("Account", '<p class="page-subtitle">Signed in as <strong>' + esc(cloudUser.email || "") + '</strong></p><div class="setting-row"><span>Workspace sync</span><span>' + esc(cloudSyncStatus) + '</span></div><p class="field-help">Model provider keys stay in this browser tab until it closes.</p>', '<div class="modal-actions"><button class="button" data-action="close-modal">Close</button><button class="button danger" data-action="sign-out">Sign out</button></div>');
       } else toast("Local demo profile.");
     }
     if (target.closest("#stop-all")) {
@@ -1787,7 +1964,17 @@ import { createWorkspaceStore } from "./workspace-store.js";
       const data = new FormData(event.target);
       const email = String(data.get("email") || "").trim();
       const password = String(data.get("password") || "");
+      const submitButton = event.target.querySelector('[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
       try {
+        if (authMode === "reset" || authMode === "resend") {
+          if (authMode === "reset") await workspaceStore.resetPassword(email);
+          else await workspaceStore.resendConfirmation(email);
+          showAuthScreen(ui("İşlem uygunsa e-posta gönderildi. Gelen kutunu ve spam klasörünü kontrol et.", "If eligible, an email has been sent. Check your inbox and spam folder.")); return;
+        }
+        if (authMode === "update-password") {
+          await completePasswordRecovery(password); return;
+        }
         const result = authMode === "signup"
           ? await workspaceStore.signUp(email, password)
           : await workspaceStore.signIn(email, password);
@@ -1795,7 +1982,7 @@ import { createWorkspaceStore } from "./workspace-store.js";
         else if (authMode === "signup") showAuthScreen("Hesap oluşturuldu. Giriş yapmadan önce e-postanı doğrulaman gerekebilir.");
       } catch (error) {
         showAuthScreen(error.message || "Giriş işlemi tamamlanamadı.", true);
-      }
+      } finally { if (submitButton?.isConnected) submitButton.disabled = false; }
     } else if (event.target.id === "workspace-profile-form") {
       event.preventDefault();
       const data = new FormData(event.target);

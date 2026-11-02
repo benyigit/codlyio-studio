@@ -136,7 +136,7 @@
     ["AI PROVIDER & MODEL", "YAPAY ZEKÂ SAĞLAYICISI VE MODEL"], ["Each employee can use a separate provider, model and endpoint.", "Her çalışan ayrı bir sağlayıcı, model ve uç nokta kullanabilir."],
     ["Provider", "Sağlayıcı"], ["Model ID", "Model kimliği"], ["Base URL", "Temel URL"], ["API key", "API anahtarı"], ["Save route", "Rotayı kaydet"], ["Clear key", "Anahtarı temizle"],
     ["Provider, model and endpoint are stored in your workspace; provider keys remain on this device.", "Sağlayıcı, model ve uç nokta çalışma alanında saklanır; sağlayıcı anahtarları bu cihazda kalır."], ["PROFILE", "PROFİL"], ["Name", "Ad"], ["Save name", "Adı kaydet"], ["RECENT TASKS", "SON GÖREVLER"], ["Tasks listed on the Tasks page.", "Görevler sayfasında listelenen görevler."], ["No tasks yet.", "Henüz görev yok."],
-    ["Browse app categories or search for a connection. This local prototype does not request OAuth access.", "Uygulama kategorilerine göz at veya bağlantı ara. Bu yerel prototip OAuth erişimi istemez."], ["Connect", "Bağlan"], ["Connections are visual placeholders in this prototype.", "Bu prototipte bağlantılar yalnızca görsel yer tutuculardır."],
+    ["Browse app categories or search for a connection. This local prototype does not request OAuth access.", "Uygulama kategorilerine göz at veya bağlantı ara. Bu yerel prototip OAuth erişimi istemez."], ["Connect", "Bağlan"], ["Connecting an account does not start external actions. Tool execution is not enabled yet.", "Hesap bağlamak harici işlem başlatmaz. Araç yürütme henüz etkin değil."],
     ["＋ New recurring workflow", "＋ Yeni yinelenen iş akışı"], ["No recurring workflows yet", "Henüz yinelenen iş akışı yok"], ["Ask the Manager for something recurring or create one here.", "Yöneticiden yinelenen bir iş iste veya buradan oluştur."],
     ["Last 7 days", "Son 7 gün"], ["Last 30 days", "Son 30 gün"], ["Last 90 days", "Son 90 gün"], ["SUBSCRIPTION", "ABONELİK"], ["Local", "Yerel"], ["MODEL RUNS", "MODEL ÇALIŞTIRMALARI"], ["MEDIA USAGE", "MEDYA KULLANIMI"], ["AD SPEND THIS WEEK", "BU HAFTAKİ REKLAM HARCAMASI"],
     ["LOCAL MODEL ROUTING", "YEREL MODEL YÖNLENDİRMESİ"], ["Configured employee routes", "Yapılandırılmış çalışan rotaları"], ["Runtime status", "Runtime durumu"], ["Ready", "Hazır"], ["Offline", "Çevrimdışı"], ["Provider-specific token usage is not shown yet. Usage values are not billed by Codly Office.", "Sağlayıcıya göre token kullanımı henüz gösterilmiyor. Kullanım değerleri Codly Office tarafından ücretlendirilmez."], ["BY CATEGORY", "KATEGORİYE GÖRE"], ["Detailed usage reporting is not implemented.", "Ayrıntılı kullanım raporlaması henüz uygulanmadı."], ["BY EMPLOYEE", "ÇALIŞANA GÖRE"], ["BUDGET CEILINGS", "BÜTÇE ÜST SINIRLARI"], ["Budget enforcement is not implemented.", "Bütçe sınırı uygulaması henüz etkin değil."],
@@ -212,6 +212,228 @@
       turkishToEnglish.set(turkish, english);
     }
   });
+
+  // Runtime and workspace features use explicit bidirectional phrases.
+  [
+  [
+    "Department",
+    "Departman"
+  ],
+  [
+    "Role",
+    "Rol"
+  ],
+  [
+    "Brand",
+    "Marka"
+  ],
+  [
+    "Autonomy & policies",
+    "Otonomi ve politikalar"
+  ],
+  [
+    "Keys",
+    "Anahtarlar"
+  ],
+  [
+    "Budgets",
+    "Bütçeler"
+  ],
+  [
+    "Standing instructions",
+    "Sürekli talimatlar"
+  ],
+  [
+    "Local runtime ready",
+    "Yerel çalışma servisi hazır"
+  ],
+  [
+    "Cloud runtime ready",
+    "Bulut çalışma servisi hazır"
+  ],
+  [
+    "Runtime offline",
+    "Çalışma servisi çevrimdışı"
+  ],
+  [
+    "Local runtime",
+    "Yerel servis"
+  ],
+  [
+    "Online",
+    "Çevrimiçi"
+  ],
+  [
+    "Goals are grouped here. Persistent project memory and artifact storage are planned for a later slice.",
+    "Hedefler burada projeler halinde listelenir. Görev çıktıları Çıktılar bölümünde saklanır."
+  ],
+  [
+    "Code, repositories, tests and deployments across your projects. Commands stay in local isolated sandboxes when a runtime is connected.",
+    "Projelerine ait depolar, testler ve dağıtımlar. Kod çalıştırma ortamı henüz bağlı değil."
+  ],
+  [
+    "What an employee may do comes from capabilities and permissions — never from their title.",
+    "Çalışanların yapabileceklerini unvanları değil, bağlı araçlar ve izinler belirler."
+  ],
+  [
+    "Workspace, model routing, policies and safety boundaries.",
+    "Çalışma alanı, model ayarları, politikalar ve güvenlik sınırları."
+  ],
+  [
+    "Save this route to the local runtime",
+    "Bu model rotasını bu sekme için kaydet"
+  ],
+  [
+    "Start the local runtime to message a model.",
+    "Mesaj göndermek için model servisine bağlan."
+  ],
+  [
+    "The key stays in this tab until it closes. Model requests send it securely through the runtime to your selected provider. It is not saved to your account.",
+    "Anahtar sekme kapanana kadar burada tutulur. Model isteklerinde çalışma servisi üzerinden seçtiğin sağlayıcıya iletilir; hesabına kaydedilmez."
+  ],
+  [
+    "Choose the model route this employee uses. Keys stay in this tab until it closes.",
+    "Çalışanın kullanacağı modeli seç. Anahtarlar sekme kapanana kadar bu sekmede tutulur."
+  ],
+  [
+    "Model route configured for this workspace and tab.",
+    "Model rotası bu çalışma alanı ve sekme için ayarlandı."
+  ],
+  [
+    "Model runtime is offline",
+    "Model servisi çevrimdışı"
+  ],
+  [
+    "Your role",
+    "Rolün"
+  ],
+  [
+    "Owner",
+    "Sahip"
+  ],
+  [
+    "Model runtime",
+    "Model servisi"
+  ],
+  [
+    "Give the Manager an outcome. It creates a text task plan and assigns work to configured employees.",
+    "Yöneticiye bir hedef ver. İşi adımlara bölsün ve çalışanlara dağıtsın."
+  ],
+  [
+    "Enter to send · Shift+Enter for a new line",
+    "Göndermek için Enter · Yeni satır için Shift+Enter"
+  ],
+  [
+    "Build a class booking app for my yoga studio",
+    "Yoga stüdyom için ders rezervasyon uygulaması planla"
+  ],
+  [
+    "Post three Reels a week and run ads, max 5,000 TL a week",
+    "Haftada üç Reels ve en fazla 5.000 TL bütçeli reklam planı hazırla"
+  ],
+  [
+    "Research our five main competitors and compare their pricing",
+    "Beş ana rakibimizi ve fiyatlarını araştırmak için plan hazırla"
+  ],
+  [
+    "Every Monday at 9, send me a summary of last week's work",
+    "Her pazartesi 9’da geçen haftanın işlerini özetle"
+  ],
+  [
+    "Call a team meeting about the launch plan",
+    "Lansman planı için ekip toplantısı çağır"
+  ],
+  [
+    "Take a coffee break",
+    "Kahve molası ver"
+  ],
+  [
+    "Every goal the Manager planned and every task your team is working on.",
+    "Yöneticinin planladığı hedefler ve ekibin üzerinde çalıştığı görevler."
+  ],
+  [
+    "Everything your team did, as it happened.",
+    "Ekibinin yaptığı işler ve etkinlikler."
+  ],
+  [
+    "Planned posts, shown in your workspace time zone.",
+    "Çalışma alanının saat dilimindeki takvim. Yayınlama bağlantısı henüz kurulmadı."
+  ],
+  [
+    "Meta ads your team runs from your content. Your ad platform bills the account directly.",
+    "İçeriklerin için reklam kampanyaları. Yayınlamak için reklam platformu bağlantısı gerekir."
+  ],
+  [
+    "Workflow schedules can be drafted here. A durable scheduler and automated runs are not connected yet.",
+    "Yinelenen iş akışlarını burada taslak olarak hazırlayabilirsin. Arka planda zamanlanmış çalıştırma henüz bağlı değil."
+  ],
+  [
+    "Connect apps through Composio. Each connection is scoped to this account and workspace.",
+    "Uygulamaları Composio üzerinden bağla. Her bağlantı bu hesaba ve çalışma alanına özeldir."
+  ],
+  [
+    "Connection setup",
+    "Bağlantıyı kur"
+  ],
+  [
+    "Connections use Composio. Authorize each app before use.",
+    "Bağlantılar Composio kullanır. Kullanımdan önce her uygulamaya izin ver."
+  ],
+  [
+    "Ad publishing requires a connected ad platform and verified spend reporting. Saving a budget alone does not enable campaigns.",
+    "Reklam yayınlamak için platform bağlantısı ve doğrulanmış harcama takibi gerekir. Yalnızca bütçe kaydetmek kampanyaları etkinleştirmez."
+  ],
+  [
+    "Resume work",
+    "Çalışmaya devam et"
+  ],
+  [
+    "Stop all",
+    "Tümünü durdur"
+  ],
+  [
+    "Running",
+    "Çalışıyor"
+  ],
+  [
+    "Stopped",
+    "Durduruldu"
+  ],
+  [
+    "Model runtime is unavailable. Check your connection and sign in again.",
+    "Model servisine erişilemiyor. Bağlantını kontrol edip yeniden giriş yap."
+  ],
+  [
+    "Composio is not configured yet. Add COMPOSIO_API_KEY on the server.",
+    "Composio henüz yapılandırılmadı. Sunucuda COMPOSIO_API_KEY tanımlanmalı."
+  ],
+  [
+    "Create an auth configuration for this app in Composio and add its ID to COMPOSIO_AUTH_CONFIGS.",
+    "Composio’da bu uygulama için bağlantı yapılandırması oluşturulmalı ve kimliği COMPOSIO_AUTH_CONFIGS değişkenine eklenmeli."
+  ],
+  [
+    "This provider endpoint is available only in the local runtime. Use an official cloud provider endpoint on Studio.",
+    "Bu model adresi yalnızca yerel serviste kullanılabilir. Canlı Studio’da sağlayıcının resmi bulut adresini kullan."
+  ],
+  [
+    "A monetary ceiling is enabled. Exact cost cannot be verified, so this model call is blocked.",
+    "Para sınırı etkin. Kesin maliyet doğrulanamadığından model isteği engellendi."
+  ],
+  [
+    "Your request is sent to the Manager’s configured model to prepare a team plan.",
+    "İsteğin ekip planını hazırlamak için yöneticinin modeline gönderilir."
+  ],
+  [
+    "The model provider could not complete the request. Check the model ID, key and provider balance.",
+    "Model sağlayıcısı isteği tamamlayamadı. Model kimliğini, anahtarı ve sağlayıcı bakiyesini kontrol et."
+  ],
+  [
+    "1,000+ apps",
+    "Composio bağlantıları"
+  ]
+].forEach(([en, tr]) => { englishToTurkish.set(en, tr); turkishToEnglish.set(tr, en); });
+
+  [["Stop all work?", "Tüm çalışmalar durdurulsun mu?"], ["Current state", "Mevcut durum"]].forEach(([en,tr]) => { englishToTurkish.set(en,tr); turkishToEnglish.set(tr,en); });
 
   function getLanguage() {
     try {
