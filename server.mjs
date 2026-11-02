@@ -1,3 +1,4 @@
+import { handleActions } from './lib/actions-handler.mjs';
 import { handleComposio } from "./lib/composio-handler.mjs";
 import { handleRuntime } from "./lib/runtime-handler.mjs";
 import { createServer } from "node:http";
@@ -126,7 +127,7 @@ const server = createServer(async (request, response) => {
         headers: request.headers,
         body: body ? JSON.stringify(body) : undefined
       });
-      const result = url.pathname === "/api/integrations" ? await handleComposio(webRequest) : await handleRuntime(webRequest, { local: true });
+      const result = url.pathname === "/api/actions" ? await handleActions(webRequest) : url.pathname === "/api/integrations" ? await handleComposio(webRequest) : await handleRuntime(webRequest, { local: true });
       response.writeHead(result.status, Object.fromEntries(result.headers));
       response.end(await result.text());
       return;

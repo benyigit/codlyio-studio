@@ -179,6 +179,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         mapScale: 1.1,
         mapRotate: 0,
         emergency: Boolean(saved.emergency),
+        externalActions: [],
+        useConnections: false,
+        executingExternalAction: false,
         modelUsage: Array.isArray(saved.modelUsage) ? saved.modelUsage : [],
         apiOnline: false,
         serverRoutes: {},
@@ -293,7 +296,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     }
   });
   function workInFlight() {
-    return Boolean(state.busyManager || state.runningGoalId || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
+    return Boolean(state.executingExternalAction || state.busyManager || state.runningGoalId || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
   }
   function canChangeWorkspace() {
     if (!workInFlight() && !state.recovering) return true;
@@ -451,7 +454,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   function applySnapshot(snapshot) {
     const restored = loadSaved(snapshot);
-    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId", "emergency", "modelUsage"].forEach(function (key) {
+    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId", "emergency", "modelUsage", "externalActions"].forEach(function (key) {
       state[key] = restored[key];
     });
   }
@@ -508,7 +511,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (workspaceSubscription) workspaceSubscription.unsubscribe();
     workspaceSubscription = null;
     if (cloudUser?.id !== user.id) {
-      runtimeClient.clear(); state.busyManager = false; state.runningGoalId = ""; state.dmPending = {};
+      runtimeClient.clear(); state.busyManager = false; state.runningGoalId = ""; state.dmPending = {}; state.executingExternalAction = false;
       if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
     }
     cloudUser = user;
@@ -624,6 +627,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       state.apiOnline = true;
       state.serverRoutes = {};
       (data.routes || []).forEach(function (route) { state.serverRoutes[route.employeeId] = route; });
+      if (cloudUser) refreshExternalActions();
     } catch (error) {
       if (!isCurrent()) return;
       state.apiOnline = false;
@@ -816,6 +820,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     return '<div class="team-card' + (state.teamListOpen ? " team-card-open" : "") + '"><div class="team-card-head"><span>Team · ' + active + ' active</span><button class="team-list-toggle" type="button" data-action="toggle-team-list" aria-expanded="' + state.teamListOpen + '" aria-label="' + toggleLabel + '" title="' + toggleLabel + '">' + (state.teamListOpen ? "⌃" : "⌄") + '</button></div>' + (state.teamListOpen ? rows : "") + '</div>';
   }
 
+  function connectionModeControl() {
+    return '<label class="connection-mode"><input type="checkbox" data-use-connections ' + (state.useConnections ? 'checked' : '') + '><span>' + ui("Bağlı uygulamalarla işlem yap", "Work with connected apps") + '</span></label><small class="field-help">' + ui("Her dış işlem, ayrıntılarını onayladığında çalışır.", "Each external action runs after you approve its details.") + '</small>';
+  }
+
   function renderManagerPanel() {
     const isActivity = state.managerTab === "activity";
     const entries = state.goals.slice(0, 10).map(function (goal) {
@@ -839,7 +847,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     } else {
       body = '<p class="manager-intro">Tell the Manager the outcome you want. It plans the work and runs your team.</p><div class="try-label">TRY ASKING FOR</div><div class="suggestions">' + suggestions + '</div>';
     }
-    return '<section class="manager-panel"><div class="panel-tabs"><button class="panel-tab ' + (!isActivity ? "active" : "") + '" data-manager-tab="manager">Manager</button><button class="panel-tab ' + (isActivity ? "active" : "") + '" data-manager-tab="activity">Activity</button><button class="manager-panel-close" type="button" data-action="toggle-manager-panel" aria-label="Close chat panel" title="Close chat panel">×</button></div><div class="manager-scroll">' + body + '</div>' + (!isActivity ? '<form class="manager-composer" id="manager-form"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div></form>' : '') + '</section>';
+    return '<section class="manager-panel"><div class="panel-tabs"><button class="panel-tab ' + (!isActivity ? "active" : "") + '" data-manager-tab="manager">Manager</button><button class="panel-tab ' + (isActivity ? "active" : "") + '" data-manager-tab="activity">Activity</button><button class="manager-panel-close" type="button" data-action="toggle-manager-panel" aria-label="Close chat panel" title="Close chat panel">×</button></div><div class="manager-scroll">' + body + '</div>' + (!isActivity ? '<form class="manager-composer" id="manager-form"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div>' + connectionModeControl() + '</form>' : '') + '</section>';
   }
 
   function renderOffice() {
@@ -864,7 +872,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   function renderManagerPage() {
     const note = state.apiOnline ? "Your request is sent to the Manager’s configured model to prepare a team plan." : "Sign in and configure the Manager’s model before sending a goal.";
-    return '<div class="page">' + pageHeader("Manager", "Give the Manager an outcome. It creates a text task plan and assigns work to configured employees.") + '<div class="card" style="max-width:760px"><p class="eyebrow">NEW OUTCOME</p><p class="serif" style="font-size:24px;margin:0 0 14px">What should the team make happen?</p><form class="manager-composer" id="manager-form" style="padding:0;border:0"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div></form><p class="demo-note">' + esc(note) + ' Current runs are text-only; tools and external actions are not connected.</p></div><div style="margin-top:22px"><h2 class="serif" style="font-size:22px;font-weight:400">Recent goals</h2>' + (state.goals.length ? state.goals.slice(0, 5).map(goalCard).join("") : '<div class="empty-state"><strong>No goals yet</strong>Set an outcome above to start a team plan.</div>') + '</div></div>';
+    return '<div class="page">' + pageHeader("Manager", "Give the Manager an outcome. It creates a text task plan and assigns work to configured employees.") + '<div class="card" style="max-width:760px"><p class="eyebrow">NEW OUTCOME</p><p class="serif" style="font-size:24px;margin:0 0 14px">What should the team make happen?</p><form class="manager-composer" id="manager-form" style="padding:0;border:0"><div class="composer-box"><textarea id="manager-input" placeholder="Describe the outcome you want…" aria-label="Describe the outcome you want" ' + (state.busyManager || state.emergency ? "disabled" : "") + '></textarea><button class="send-button" id="manager-send" type="submit" disabled aria-label="Send">↑</button></div><div class="composer-hint">Enter to send · Shift+Enter for a new line</div>' + connectionModeControl() + '</form><p class="demo-note">' + esc(note) + ' Enable connected apps to prepare real actions for your approval.</p></div><div style="margin-top:22px"><h2 class="serif" style="font-size:22px;font-weight:400">Recent goals</h2>' + (state.goals.length ? state.goals.slice(0, 5).map(goalCard).join("") : '<div class="empty-state"><strong>No goals yet</strong>Set an outcome above to start a team plan.</div>') + '</div></div>';
   }
 
   function goalCard(goal) { return renderPlanCard(goal); }
@@ -877,12 +885,12 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const missing = team.filter(person => !routeReady(person));
     const manager = employee("staff-0");
     if (manager && !routeReady(manager) && !missing.includes(manager)) missing.unshift(manager);
-    const canRun = !state.emergency && !workInFlight() && state.apiOnline && !missing.length && goal.status !== "Done";
-    const labels = { Planned: ui("Planlandı", "Planned"), Running: ui("Çalışıyor", "Running"), Done: ui("Tamamlandı", "Done"), "Needs attention": ui("İlgi gerekiyor", "Needs attention") };
+    const canRun = !state.emergency && !workInFlight() && state.apiOnline && !missing.length && goal.status !== "Done" && !goal.tasks.some(task => (state.externalActions || []).some(action => action.runId === task.id && ["preparing", "proposed", "running", "unknown"].includes(action.status)));
+    const labels = { Planned: ui("Planlandı", "Planned"), Running: ui("Çalışıyor", "Running"), Done: ui("Tamamlandı", "Done"), "Needs attention": ui("İlgi gerekiyor", "Needs attention"), "Awaiting approval": ui("İşlem onayı bekliyor", "Awaiting action approval") };
     const teamMarkup = team.map(person => '<button class="team-plan-member" data-employee="' + esc(person.id) + '">' + employeeDot(person, "team-plan-avatar") + '<span><strong>' + esc(person.name) + '</strong><small>' + esc(person.role) + '</small></span></button>').join("");
-    const steps = tasks.map((task, index) => '<li class="team-plan-step"><span class="team-step-number">' + String(index + 1).padStart(2, "0") + '</span><div><strong>' + esc(task.title) + '</strong><small>' + esc(task.assignee) + ' · ' + esc(labels[task.status] || task.status) + '</small>' + (task.error ? '<p class="team-plan-error">' + esc(task.error) + '</p>' : '') + '</div>' + (task.output ? '<button class="button small" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Sonuç", "Output") + '</button>' : '') + '</li>').join("");
+    const steps = tasks.map((task, index) => '<li class="team-plan-step"><span class="team-step-number">' + String(index + 1).padStart(2, "0") + '</span><div><strong>' + esc(task.title) + '</strong><small>' + esc(task.assignee) + ' · ' + esc(labels[task.status] || task.status) + '</small>' + (task.error ? '<p class="team-plan-error">' + esc(task.error) + '</p>' : '') + renderTaskActions(task.id) + '</div>' + (task.output ? '<button class="button small" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Sonuç", "Output") + '</button>' : '') + '</li>').join("");
     return '<section class="team-plan-card"><header><span class="team-plan-kicker">' + ui("ÇALIŞMA PLANI", "WORK PLAN") + '</span><span class="status-badge">' + esc(labels[goal.status] || goal.status) + '</span><h3>' + esc(goal.title) + '</h3><p>' + departments + ' ' + ui("departman", "departments") + ' · ' + team.length + ' ' + ui("çalışan", "teammates") + ' · ' + tasks.length + ' ' + ui("adım", "steps") + '</p></header>' +
-      (goal.status !== "Done" ? '<div class="team-plan-readiness"><p>' + (state.emergency ? ui("Çalışma durduruldu. Devam etmek için durdurmayı kaldır.", "Work is stopped. Resume before continuing.") : missing.length ? ui("Model ayarı gereken çalışanlar: ", "Model setup needed: ") + missing.map(p => esc(p.name)).join(", ") : ui("Plan hazır. Onayladığında ekip sırayla çalışacak.", "Ready. Approve the plan to start your team.")) + '</p><div class="team-plan-actions">' + (state.emergency ? '<button class="button" data-action="resume-work">' + ui("Devam et", "Resume") + '</button>' : '') + '<button class="button primary" data-action="run-goal" data-goal="' + esc(goal.id) + '" ' + (!canRun ? 'disabled' : '') + '>' + (done ? ui("Kalan adımları çalıştır", "Run remaining steps") : ui("Planı onayla ve başlat", "Approve and start")) + '</button>' + (missing.length ? '<button class="button" data-page="employees">' + ui("Modelleri ayarla", "Set up models") + '</button>' : '') + '</div><small>' + ui("Sağlayıcın kendi ücretini uygular. Bu plan metin çıktıları üretir; harici işlem gerçekleştirmez.", "Your provider bills model usage. This plan produces text deliverables; it does not perform external actions.") + '</small></div>' : '') +
+      (goal.status !== "Done" ? '<div class="team-plan-readiness"><p>' + (state.emergency ? ui("Çalışma durduruldu. Devam etmek için durdurmayı kaldır.", "Work is stopped. Resume before continuing.") : goal.status === "Awaiting approval" ? ui("Aşağıdaki işlem ayrıntılarını inceleyip onayla veya iptal et.", "Review the action below and approve or cancel it.") : missing.length ? ui("Model ayarı gereken çalışanlar: ", "Model setup needed: ") + missing.map(p => esc(p.name)).join(", ") : ui("Plan hazır. Onayladığında ekip sırayla çalışacak.", "Ready. Approve the plan to start your team.")) + '</p><div class="team-plan-actions">' + (state.emergency ? '<button class="button" data-action="resume-work">' + ui("Devam et", "Resume") + '</button>' : '') + '<button class="button primary" data-action="run-goal" data-goal="' + esc(goal.id) + '" ' + (!canRun ? 'disabled' : '') + '>' + (goal.approvedAt ? ui("Kalan adımları çalıştır", "Run remaining steps") : ui("Planı onayla ve başlat", "Approve and start")) + '</button>' + (missing.length ? '<button class="button" data-page="employees">' + ui("Modelleri ayarla", "Set up models") + '</button>' : '') + '</div><small>' + ui("Sağlayıcın kendi ücretini uygular. Bağlı uygulama adımlarında her işlem için ayrıca onay istenir.", "Your provider bills model usage. Connected-app steps require separate approval for each action.") + '</small></div>' : '') +
       '<div class="team-plan-section"><h4>' + ui("EKİP", "TEAM") + '</h4><div class="team-plan-members">' + teamMarkup + '</div></div><div class="team-plan-section"><div class="team-plan-progress-label"><h4>' + ui("ADIMLAR", "STEPS") + '</h4><span>' + done + ' / ' + tasks.length + '</span></div><progress max="' + Math.max(1,tasks.length) + '" value="' + done + '" aria-label="' + ui("Tamamlanan adımlar", "Completed steps") + '"></progress><ol>' + steps + '</ol></div>' + (goal.finalReport ? '<details class="team-plan-section" open><summary>' + ui("Yöneticinin sonuç raporu", "Manager’s final report") + '</summary><pre class="task-output">' + esc(goal.finalReport) + '</pre></details>' : '') + '</section>';
   }
 
@@ -922,9 +930,78 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
 
+  function renderTaskActions(taskId) {
+    return (state.externalActions || []).filter(a => a.runId === taskId).slice(0, 8).map(renderExternalAction).join("");
+  }
+
+  function renderExternalAction(action) {
+    const labels = { preparing: ui("İşlem hazırlanıyor", "Preparing action"), proposed: ui("Onayını bekliyor", "Waiting for approval"), running: ui("Çalışıyor — tekrar başlatma", "Running — do not retry"), done: ui("Tamamlandı", "Completed"), failed: ui("Tamamlanamadı", "Failed"), unknown: ui("Sonuç belirsiz — bağlı uygulamayı kontrol et", "Unknown result — check the connected app"), cancelled: ui("İptal edildi", "Cancelled") };
+    const controls = action.status === "proposed" ? '<button class="button primary small" data-action="approve-action" data-external-action="' + esc(action.id) + '" ' + (workInFlight() || state.emergency ? 'disabled' : '') + '>' + ui("Onayla ve gerçekten çalıştır", "Approve and execute") + '</button>' : '';
+    return '<article class="external-action-card"><strong>' + esc(labels[action.status] || action.status) + '</strong><p>' + esc(action.summary) + '</p><small>' + esc([employee(action.employeeId)?.name, action.toolkit, action.account, action.tool].filter(Boolean).join(' · ')) + '</small>' + (action.tool ? '<details><summary>' + ui("İşlemin tüm ayrıntıları", "Full action details") + '</summary><pre class="task-output">' + esc(JSON.stringify(action.arguments, null, 2)) + '</pre></details>' : '') + (action.error ? '<p role="status">' + esc(action.error) + '</p>' : '') + (action.result ? '<details><summary>' + ui("Servis sonucu", "Service result") + '</summary><pre class="task-output">' + esc(JSON.stringify(action.result, null, 2)) + '</pre></details>' : '') + '<div class="team-plan-actions">' + controls + (["preparing", "proposed"].includes(action.status) ? '<button class="button small" data-action="cancel-action" data-external-action="' + esc(action.id) + '" ' + (state.executingExternalAction ? 'disabled' : '') + '>' + ui("İptal", "Cancel") + '</button>' : '') + '</div></article>';
+  }
+
+  function rememberExternalAction(action) {
+    state.externalActions = [action].concat((state.externalActions || []).filter(a => a.id !== action.id));
+  }
+
+  async function refreshExternalActions() {
+    const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
+    try {
+      const result = await apiRequest("/api/actions");
+      if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
+      state.externalActions = result.actions;
+      state.actionsNotice = '';
+      render();
+    } catch (error) { if (cloudUser?.id === owner && state.activeWorkspaceId === workspace) { state.actionsNotice = error.message; render(); } }
+  }
+
+  async function prepareExternalTask(task, goal, person, previousWork) {
+    const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
+    const current = () => cloudUser?.id === owner && state.activeWorkspaceId === workspace;
+    task.actionRequestId = task.actionRequestId || crypto.randomUUID();
+    persist();
+    let response = await apiRequest("/api/actions", { operation: "prepare", requestId: task.actionRequestId, runId: task.id, employeeId: person.id, intent: 'Outcome: ' + goal.title + '\nEmployee: ' + person.name + ', ' + person.role + '\nTask: ' + task.title + '\nExpected result: ' + task.deliverable + '\nInstructions: ' + (person.instructions || '') + '\n' + workspaceModelContext() + '\nPrevious work: ' + previousWork.slice(0, 12000) });
+    if (!current()) return;
+    const action = response.action;
+    rememberExternalAction(action);
+    if (action.status === 'done' && action.result?.type === 'complete') {
+      task.output = action.result.text; task.status = 'Done'; task.completedAt = new Date().toISOString();
+    } else if (action.status === 'done' && action.tool) {
+      task.actionRequestId = ''; persist();
+      return prepareExternalTask(task, goal, person, previousWork);
+    } else if (['preparing','proposed'].includes(action.status)) { task.status = 'Awaiting approval'; }
+    else { task.status = 'Needs attention'; task.error = action.error || ui("İşlem durumunu Onaylar bölümünden kontrol et.", "Check the action status in Approvals."); if (['failed','cancelled'].includes(action.status)) task.actionRequestId = ''; }
+  }
+
+  async function decideExternalAction(actionId, approve) {
+    if (state.executingExternalAction || (approve && (workInFlight() || state.emergency))) return;
+    const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
+    state.executingExternalAction = true; render();
+    let nextGoal = '';
+    try {
+      const response = await apiRequest('/api/actions', {operation: approve ? 'execute' : 'cancel', actionId});
+      if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
+      const action = response.action; rememberExternalAction(action);
+      const task = state.tasks.find(t => t.id === action.runId);
+      if (task) {
+        const goal = state.goals.find(g => g.id === task.goalId);
+        const planned = goal?.tasks.find(t => t.id === task.id);
+        const patch = {status: action.status === 'done' ? 'Planned' : 'Needs attention', error: action.error || (action.status === 'cancelled' ? ui('İşlem iptal edildi.', 'Action cancelled.') : ''), actionRequestId: ['done','failed','cancelled'].includes(action.status) ? '' : task.actionRequestId};
+        Object.assign(task,patch); if (planned) Object.assign(planned,patch);
+        if (goal) { goal.status = 'Needs attention'; if (action.status === 'done') nextGoal = goal.id; }
+      }
+      addActivity(ui('Bağlı uygulama işlemi: ', 'Connected-app action: ') + action.tool + ' · ' + action.status, 'work');
+      persist();
+    } catch (error) { if (cloudUser?.id === owner && state.activeWorkspaceId === workspace) toast(error.message); }
+    finally {
+      if (cloudUser?.id === owner && state.activeWorkspaceId === workspace) { state.executingExternalAction = false; render(); if (nextGoal && !state.emergency) runGoal(nextGoal); }
+    }
+  }
+
   function renderApprovals() {
+    const actionCards = (state.externalActions || []).filter(a => state.approvalTab === "History" ? !["preparing","proposed"].includes(a.status) : ["preparing","proposed"].includes(a.status)).map(renderExternalAction).join("");
     const plans = state.goals.filter(goal => state.approvalTab === "History" ? goal.approvedAt : !goal.approvedAt && goal.status === "Planned");
-    return '<div class="page">' + pageHeader("Approvals", ui("Ekip başlamadan önce çalışma planını incele ve onayla. Harici işlemler henüz bağlı değil.", "Review and approve a work plan before the team starts. External actions are not connected.")) + '<div class="tabs"><button class="tab-button" data-approval-tab="Waiting">Waiting</button><button class="tab-button" data-approval-tab="History">History</button></div>' + (plans.length ? plans.map(renderPlanCard).join("") : '<div class="empty-state">' + ui("Bu bölümde plan yok.", "No plans in this section.") + '</div>') + '</div>';
+    return '<div class="page">' + pageHeader("Approvals", ui("Ekip başlamadan önce çalışma planını incele ve onayla. Bağlı uygulama işlemlerinin ayrıntılarını da burada onaylayabilirsin.", "Review and approve a work plan before the team starts. Review and approve connected-app actions here too.")) + '<button class="button small" data-action="refresh-actions">' + ui("İşlemleri yenile", "Refresh actions") + '</button><p role="status">' + esc(state.actionsNotice || '') + '</p>' + actionCards + '<div class="tabs"><button class="tab-button" data-approval-tab="Waiting">Waiting</button><button class="tab-button" data-approval-tab="History">History</button></div>' + (plans.length ? plans.map(renderPlanCard).join("") : '<div class="empty-state">' + ui("Bu bölümde plan yok.", "No plans in this section.") + '</div>') + '</div>';
   }
 
   function renderActivity() {
@@ -1072,7 +1149,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       const label = tab === "overview" ? "Overview" : tab === "messages" ? "Messages" : "Configuration";
       return '<button class="employee-profile-tab ' + (active ? "active" : "") + '" type="button" role="tab" aria-selected="' + active + '" data-employee-profile-tab="' + tab + '">' + label + (tab === "messages" && state.directMessages[person.id]?.length ? '<span class="employee-tab-count">' + state.directMessages[person.id].length + '</span>' : '') + '</button>';
     }).join("");
-    const overview = '<div class="employee-overview-grid"><div class="employee-overview-main"><section class="employee-panel employee-current-work"><div class="employee-panel-heading"><div><span class="employee-kicker">CURRENT ASSIGNMENT</span><h2>' + (currentTask ? esc(currentTask.title) : "No active assignment") + '</h2></div><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span></div><p>' + (currentTask ? esc(currentTask.deliverable || "This employee is assigned to this task.") : person.status === "Offline" ? "This employee is currently unavailable." : "When the Manager assigns work, the live task will show here.") + '</p>' + (currentTask ? '<button class="button small employee-open-task" type="button" data-action="view-task" data-task="' + esc(currentTask.id) + '">Open assignment <span aria-hidden="true">↗</span></button>' : '') + '</section><section class="employee-panel employee-task-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORK HISTORY</span><h2>Recent tasks</h2></div><span class="employee-panel-count">' + employeeTasks.length + '</span></div><div class="employee-task-list">' + taskRows + '</div></section></div><aside class="employee-overview-aside"><section class="employee-panel employee-summary-panel"><span class="employee-kicker">EMPLOYEE PROFILE</span><dl><div><dt>Department</dt><dd>' + esc(person.department) + '</dd></div><div><dt>Role</dt><dd>' + esc(person.role) + '</dd></div><div><dt>Model tier</dt><dd>' + esc(person.tier) + '</dd></div><div><dt>Provider</dt><dd>' + esc(person.provider || "Not configured") + '</dd></div></dl></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">SKILLS</span><h2>Specialties</h2></div></div><p class="employee-skill-copy">' + esc(person.skills || "No skills listed") + '</p></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">CAPABILITIES</span><h2>Access profile</h2></div></div><div class="capability-list">' + permissionMarkup + '</div><p class="employee-config-note">Planned permissions only; tool access and approval checks are not connected.</p></section></aside></div>';
+    const overview = '<div class="employee-overview-grid"><div class="employee-overview-main"><section class="employee-panel employee-current-work"><div class="employee-panel-heading"><div><span class="employee-kicker">CURRENT ASSIGNMENT</span><h2>' + (currentTask ? esc(currentTask.title) : "No active assignment") + '</h2></div><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span></div><p>' + (currentTask ? esc(currentTask.deliverable || "This employee is assigned to this task.") : person.status === "Offline" ? "This employee is currently unavailable." : "When the Manager assigns work, the live task will show here.") + '</p>' + (currentTask ? '<button class="button small employee-open-task" type="button" data-action="view-task" data-task="' + esc(currentTask.id) + '">Open assignment <span aria-hidden="true">↗</span></button>' : '') + '</section><section class="employee-panel employee-task-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORK HISTORY</span><h2>Recent tasks</h2></div><span class="employee-panel-count">' + employeeTasks.length + '</span></div><div class="employee-task-list">' + taskRows + '</div></section></div><aside class="employee-overview-aside"><section class="employee-panel employee-summary-panel"><span class="employee-kicker">EMPLOYEE PROFILE</span><dl><div><dt>Department</dt><dd>' + esc(person.department) + '</dd></div><div><dt>Role</dt><dd>' + esc(person.role) + '</dd></div><div><dt>Model tier</dt><dd>' + esc(person.tier) + '</dd></div><div><dt>Provider</dt><dd>' + esc(person.provider || "Not configured") + '</dd></div></dl></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">SKILLS</span><h2>Specialties</h2></div></div><p class="employee-skill-copy">' + esc(person.skills || "No skills listed") + '</p></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">CAPABILITIES</span><h2>Access profile</h2></div></div><div class="capability-list">' + permissionMarkup + '</div><p class="employee-config-note">These capability labels describe specialties. Connected app access follows your OAuth permissions; each operation needs your approval.</p></section></aside></div>';
     const configuration = '<div class="employee-configuration-grid"><section class="employee-panel employee-route-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">MODEL ROUTING</span><h2>Provider & model</h2></div><span class="employee-route-state ' + (routeMatches && state.apiOnline ? "ready" : "") + '"><i></i>' + esc(routeState) + '</span></div><p class="employee-panel-description">Choose the model route this employee uses. Keys stay in this tab until it closes.</p><div class="employee-route-fields"><div class="field"><label for="employee-provider">Provider</label><select id="employee-provider" data-provider-for="' + esc(person.id) + '">' + providerOptions + '</select></div><div class="field"><label for="employee-model">Model ID</label><input id="employee-model" value="' + esc(person.model) + '" placeholder="Enter a model ID" data-model-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-url">Base URL</label><input id="employee-url" value="' + esc(baseUrl) + '" placeholder="https://…" data-url-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-key">API key</label><input id="employee-key" type="password" placeholder="' + (keyExists ? "Key configured in local runtime" : "Enter key for this session") + '" autocomplete="off"><span class="field-help">The key stays in this tab until it closes. Model requests send it securely through the runtime to your selected provider. It is not saved to your account.</span></div></div><div class="employee-form-actions"><button class="button primary" type="button" data-action="save-provider" data-employee="' + esc(person.id) + '">Save route</button>' + (keyExists ? '<button class="button" type="button" data-action="clear-provider-key" data-employee="' + esc(person.id) + '">Clear key</button>' : '') + '</div></section><div class="employee-configuration-side"><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">EMPLOYEE PROFILE</span><h2>Identity</h2></div></div><div class="field"><label for="employee-name">Display name</label><input id="employee-name" value="' + esc(person.name) + '" data-name-for="' + esc(person.id) + '"></div><button class="button" type="button" data-action="save-name" data-employee="' + esc(person.id) + '">Save name</button></section><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORKING AGREEMENT</span><h2>Standing instructions</h2></div></div><p class="employee-panel-description">Applied to every task this employee works on.</p><textarea class="employee-instructions" id="employee-instructions" placeholder="Add instructions for this employee…">' + esc(person.instructions || "") + '</textarea><button class="button" type="button" data-action="save-instructions" data-employee="' + esc(person.id) + '">Save instructions</button></section></div></div>';
     const activeTab = state.employeeProfileTab || "overview";
     const tabContent = activeTab === "messages" ? '<div class="employee-message-view">' + renderEmployeeChat(person) + '</div>' : activeTab === "configuration" ? configuration : overview;
@@ -1083,6 +1160,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     ["Instagram", "Publish approved posts, Reels and stories.", "Social"], ["Facebook", "Post to Pages and read comments and insights.", "Social"],
     ["Gmail", "Read, sort and summarize email; draft replies.", "Email"], ["Google Calendar", "Read your calendar and prepare meetings.", "Calendar"],
     ["Google Drive", "Find, read and organize files.", "Documents"], ["Google Sheets", "Read sheets and update rows.", "Documents"],
+    ["GitHub", "Read repositories and prepare issues or changes for approval.", "Projects"], ["Meta Ads", "Read ad accounts and prepare campaign changes for approval.", "Ads & analytics"],
     ["Google Ads", "Read campaigns and prepare changes for approval.", "Ads & analytics"], ["Google Analytics", "Read traffic and conversion metrics.", "Ads & analytics"],
     ["Notion", "Read pages and databases, and add pages.", "Documents"], ["Slack", "Read channels and prepare messages.", "Chat"],
     ["HubSpot", "Manage contacts, companies and deals.", "CRM"], ["LinkedIn", "Post to a page and read posts.", "Social"],
@@ -1092,18 +1170,22 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   const CATEGORIES = ["Popular", "Ads & analytics", "Email", "Calendar", "Documents", "Social", "Commerce", "CRM", "Projects", "Design & web", "Chat"];
 
   async function connectIntegration(name) {
+    const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
     try {
       const result = await apiRequest("/api/integrations", {integration: name});
+      if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
       showModal(ui("Hesabını Composio ile bağla", "Connect your account with Composio"), '<p>' + ui("Composio izin ekranında istenen erişimleri incele. Bağlantı bu Codlyio hesabına ve çalışma alanına ait olacak.", "Review the requested access on Composio. This connection belongs to this Codlyio account and workspace.") + '</p><a class="button primary" target="_blank" rel="noopener noreferrer" href="' + esc(result.redirectUrl) + '">' + ui("Composio’da devam et", "Continue in Composio") + '</a>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>');
-    } catch(error) { showModal("Composio", '<p>' + esc(error.message) + '</p>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>'); }
+    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; showModal("Composio", '<p>' + esc(error.message) + '</p>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>'); }
   }
   async function refreshIntegrations() {
+    const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
     try {
       const result = await apiRequest("/api/integrations");
+      if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
       state.integrationAccounts = result.accounts;
       state.integrationNotice = result.hasMore ? ui("İlk 100 bağlantı gösteriliyor.", "Showing the first 100 connections.") : ui("Bağlantılar güncellendi.", "Connections refreshed.");
       render();
-    } catch(error) { state.integrationNotice = error.message; render(); }
+    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; state.integrationNotice = error.message; render(); }
   }
 
   function renderIntegrations() {
@@ -1113,7 +1195,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       const searchMatch = (item[0] + " " + item[1]).toLowerCase().includes(state.integrationSearch.toLowerCase());
       return categoryMatch && searchMatch;
     });
-    return '<div class="page">' + pageHeader("Integrations", "Connect apps through Composio. Each connection is scoped to this account and workspace.", '<button class="button" data-action="refresh-integrations">' + ui("Bağlantıları yenile", "Refresh connections") + '</button>') + '<p role="status">' + esc(state.integrationNotice || "") + '</p>' + ((state.integrationAccounts || []).length ? '<section class="card">' + state.integrationAccounts.map(account => '<div class="setting-row"><strong>' + esc(account.toolkit) + '</strong><span>' + esc(account.status) + '</span></div>').join("") + '</section>' : "") + '<div class="card" style="margin-bottom:15px"><h3>1,000+ apps</h3><p>Connections use Composio. Authorize each app before use.</p></div><div class="tabs">' + categories + '</div><div class="search-row"><input class="search-input" id="integration-search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + matches.map(function (item) { return '<article class="integration-card"><div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p></div><button class="button small" data-action="connect-integration" data-integration="' + esc(item[0]) + '">Connection setup</button></article>'; }).join("") + '</div><div class="demo-note" style="margin-top:12px">Connecting an account does not start external actions. Tool execution is not enabled yet.</div></div>';
+    return '<div class="page">' + pageHeader("Integrations", "Connect apps through Composio. Each connection is scoped to this account and workspace.", '<button class="button" data-action="refresh-integrations">' + ui("Bağlantıları yenile", "Refresh connections") + '</button>') + '<p role="status">' + esc(state.integrationNotice || "") + '</p>' + ((state.integrationAccounts || []).length ? '<section class="card">' + state.integrationAccounts.map(account => '<div class="setting-row"><strong>' + esc(account.toolkit) + '</strong><span>' + esc(account.status) + '</span></div>').join("") + '</section>' : "") + '<div class="card" style="margin-bottom:15px"><h3>1,000+ apps</h3><p>Connections use Composio. Authorize each app before use.</p></div><div class="tabs">' + categories + '</div><div class="search-row"><input class="search-input" id="integration-search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + matches.map(function (item) { return '<article class="integration-card"><div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p></div><button class="button small" data-action="connect-integration" data-integration="' + esc(item[0]) + '">Connection setup</button></article>'; }).join("") + '</div><div class="demo-note" style="margin-top:12px">Connecting an account does not run actions. Employees request approval before each external operation.</div></div>';
   }
 
   function renderWorkflows() {
@@ -1149,7 +1231,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       content = '<h2>Brand brain</h2><p class="page-subtitle">Every employee can read this context before writing, designing or producing output.</p>' + ["Positioning / USP", "Target audience", "Brand voice", "Visual style", "Approved claims", "Never claim", "Preferred calls to action"].map(function (label) { const key = "brand-" + label.toLowerCase().replace(/[^a-z]+/g, "-"); return '<div class="field"><label>' + esc(label) + '</label><textarea data-setting-field="' + key + '" placeholder="Add ' + esc(label.toLowerCase()) + '…">' + esc(state.settings[key] || "") + '</textarea></div>'; }).join("") + '<button class="button" data-action="save-brand">Save brand profile</button>';
     } else if (state.settingsTab === "Autonomy & policies") {
       const mode = state.settings.autonomy || "Approval mode";
-      content = '<h2>Autonomy mode</h2><div class="card-grid">' + ["Approval mode", "Guarded autopilot", "Full autopilot"].map(function (option) { return '<button class="card autonomy-card ' + (mode === option ? "selected" : "") + '" data-autonomy="' + esc(option) + '" style="text-align:left;cursor:pointer"><h3>' + esc(option) + '</h3><p>' + (option === "Approval mode" ? "Every risky or external action waits for your approval." : option === "Guarded autopilot" ? "The team works within the permissions and limits you set." : "Broader automation with budget, security and isolation limits.") + '</p></button>'; }).join("") + '</div><h2 style="margin-top:22px">Policies</h2>' + [["Publish social posts without approval", "publishNoApproval"], ["Deploy previews automatically", "autoPreviews"], ["Always require approval for production deploys", "productionApproval"]].map(function (row) { return '<div class="setting-row"><span>' + row[0] + '</span><button class="switch ' + (state.settings[row[1]] ? "on" : "") + '" data-setting-switch="' + row[1] + '"></button></div>'; }).join("") + '<div class="demo-note">Model text tasks run locally through this runtime. Tools, integrations, budgets and external actions are not connected yet.</div>';
+      content = '<h2>Autonomy mode</h2><div class="card-grid">' + ["Approval mode", "Guarded autopilot", "Full autopilot"].map(function (option) { return '<button class="card autonomy-card ' + (mode === option ? "selected" : "") + '" data-autonomy="' + esc(option) + '" style="text-align:left;cursor:pointer"><h3>' + esc(option) + '</h3><p>' + (option === "Approval mode" ? "Every risky or external action waits for your approval." : option === "Guarded autopilot" ? "The team works within the permissions and limits you set." : "Broader automation with budget, security and isolation limits.") + '</p></button>'; }).join("") + '</div><h2 style="margin-top:22px">Policies</h2>' + [["Publish social posts without approval", "publishNoApproval"], ["Deploy previews automatically", "autoPreviews"], ["Always require approval for production deploys", "productionApproval"]].map(function (row) { return '<div class="setting-row"><span>' + row[0] + '</span><button class="switch ' + (state.settings[row[1]] ? "on" : "") + '" data-setting-switch="' + row[1] + '"></button></div>'; }).join("") + '<div class="demo-note">Autopilot preferences are saved for future use. Connected app actions always require individual approval in this version.</div>';
     } else if (state.settingsTab === "Keys") {
       content = '<h2>Provider keys</h2><div class="callout">Employee API keys stay in this browser tab until it closes. They are sent with model requests to the runtime and your selected provider. They are never saved to disk or to your account. Model prompts go to the provider configured for that employee.</div><div class="card"><h3>AI providers</h3><p>Assign each employee a separate model and endpoint from their profile. Local Ollama and LM Studio routes do not need a cloud API key.</p><div class="card-meta"><button class="button small" data-page="employees">Open employees</button></div></div><div class="card-grid" style="margin-top:12px">' + PROVIDERS.map(function (provider) { return '<article class="card"><p class="eyebrow">PROVIDER</p><h3>' + esc(provider) + '</h3><p>Available as a model route for an employee.</p></article>'; }).join("") + '</div>';
     } else if (state.settingsTab === "Budgets") {
@@ -1158,7 +1240,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     } else if (state.settingsTab === "Plan") {
       content = '<h2>Plan</h2><p class="eyebrow">CURRENT PLAN</p><div class="card" style="max-width:420px;margin-bottom:18px"><h3>Free</h3><p>500 credits every month</p></div><p class="eyebrow">REFERENCE PRICES OBSERVED 16 OCT 2026</p><div class="card-grid"><article class="card"><h3>Pro</h3><p>399.90 USD / month</p><p>25,000 credits and 15,000 media credits every month</p></article>' + [["2,000 credits", "$19.90"], ["5,000 credits", "$69.90"], ["10,000 credits", "$89.90"], ["20,000 credits", "$129.90"]].map(function (item) { return '<article class="card"><h3>' + item[0] + '</h3><p>' + item[1] + '</p></article>'; }).join("") + '</div><div class="demo-note">This is a reference page only; no billing or purchase actions are implemented.</div>';
     } else {
-      content = '<h2>Emergency stop</h2><div class="callout">Stops additional model task starts after the current provider request finishes. Workflow schedules are local drafts and no external actions are connected.</div>' + settingRow("Current state", state.emergency ? "Stopped" : "Running") + '<button class="button danger" data-action="stop-all">Stop all</button>' + (state.emergency ? '<button class="button" data-action="resume-work">Resume work</button>' : '');
+      content = '<h2>Emergency stop</h2><div class="callout">Blocks new model tasks and connected app actions. An action already sent to a provider cannot be recalled. Workflow schedules remain drafts.</div>' + settingRow("Current state", state.emergency ? "Stopped" : "Running") + '<button class="button danger" data-action="stop-all">Stop all</button>' + (state.emergency ? '<button class="button" data-action="resume-work">Resume work</button>' : '');
     }
     return '<div class="page">' + pageHeader("Settings", "Workspace, model routing, policies and safety boundaries.") + '<div class="settings-layout"><nav class="settings-tabs">' + tabs + '</nav><section class="settings-content">' + content + '</section></div></div>';
   }
@@ -1302,13 +1384,14 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const employees = state.employees.map(function (person) {
       return { id: person.id, name: person.name, role: person.role, department: person.department, skills: person.skills };
     });
-    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 3 to 12 concrete text deliverables. Include research, product, design, implementation specification and review only when relevant. Use the workspace language. Each task has dependsOn: an array of earlier 1-based step numbers, or [] for independent work. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. Do not request or perform external actions. Return only valid JSON in this shape: {\"summary\":\"short plan summary\",\"tasks\":[{\"title\":\"task title\",\"assigneeId\":\"staff-1\",\"deliverable\":\"what this employee should return\"}]}. Team: " + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
+    const useConnections = Boolean(state.useConnections);
+    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 3 to 12 concrete tasks. Include research, product, design, implementation and review only when relevant. Use the workspace language. Each task has dependsOn: an array of earlier 1-based step numbers, or [] for independent work. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. " + (useConnections ? "The user enabled connected app actions: set useConnections:true for requested app operations and false for text deliverables. Every app action will be separately previewed and approved. Do not substitute instructions for requested operations. " : "Plan text deliverables only; set useConnections:false for every task. ") + 'Return only valid JSON in this shape: {"summary":"short plan summary","tasks":[{"title":"task title","assigneeId":"staff-1","deliverable":"expected result","dependsOn":[],"useConnections":false}]}. Team: ' + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
     try {
       const result = await apiRequest("/api/chat", { employeeId: manager.id, messages: [{ role: "system", content: system }, { role: "user", content: clean }] });
       if (!isCurrent()) return;
       const parsed = parseManagerPlan(result.text);
       const goalId = "goal-" + Date.now();
-      const tasks = parsed.tasks.map(function (task) { task.goalId = goalId; return task; });
+      const tasks = parsed.tasks.map(function (task) { task.goalId = goalId; task.useConnections = useConnections && task.useConnections; return task; });
       const goal = { id: goalId, title: clean, summary: parsed.summary, status: "Planned", tasks: tasks, createdAt: new Date().toISOString(), finalReport: "" };
       state.goals.unshift(goal);
       state.tasks = tasks.concat(state.tasks);
@@ -1518,7 +1601,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
     const goal = state.goals.find(function (item) { return item.id === goalId; });
     const manager = employee("staff-0");
-    if (!goal || state.runningGoalId || state.emergency) return;
+    if (!goal || state.runningGoalId || state.executingExternalAction || state.emergency) return;
     if (state.officeActivity && state.officeActivity.type === "meeting") { toast("End the team meeting before starting another goal."); return; }
     if (state.officeActivity && state.officeActivity.type === "coffee") finishOfficeActivity(state.officeActivity.id, true);
     if (!manager || !routeReady(manager)) { toast("Manager's model route is not available. Reconfigure it before running this team."); return; }
@@ -1562,6 +1645,12 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         const instructions = [person.instructions, "Skills: " + person.skills, "Task: " + task.title, "Expected deliverable: " + (task.deliverable || task.title)].filter(Boolean).join("\n\n");
         const userContent = "Overall outcome: " + goal.title + "\n\n" + instructions + (previousWork ? "\n\nCompleted teammate work:\n" + previousWork : "") + "\n\nReturn your text deliverable. Do not claim you used tools or changed external systems.";
         try {
+          if (task.useConnections) {
+            await prepareExternalTask(task, goal, person, previousWork);
+            if (!isCurrent()) return;
+            if (task.status !== "Done") break;
+            continue;
+          }
           const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Do not use tools or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
       if (!isCurrent()) return;
           task.output = result.text;
@@ -1586,7 +1675,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         render();
         const work = goal.tasks.map(function (task) { return "Task: " + task.title + "\nEmployee: " + task.assignee + "\nDeliverable:\n" + task.output; }).join("\n\n---\n\n");
         const review = await apiRequest("/api/chat", { employeeId: manager.id, messages: [
-          { role: "system", content: "You are the Manager. Review the employee deliverables against the user's outcome. Give a concise final report, note gaps honestly, and do not claim external actions.\n\n" + workspaceModelContext() },
+          { role: "system", content: "You are the Manager. Review the employee deliverables against the user's outcome. Give a concise final report, note gaps honestly, and only claim external actions supported by confirmed tool receipts in the deliverables.\n\n" + workspaceModelContext() },
           { role: "user", content: "Outcome: " + goal.title + "\n\nEmployee deliverables:\n" + work }
         ] });
       if (!isCurrent()) return;
@@ -1594,7 +1683,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         goal.status = "Done";
         addActivity("Manager delivered the completed result for: " + goal.title, "goal");
       } else {
-        goal.status = "Needs attention";
+        goal.status = goal.tasks.some(task => task.status === "Awaiting approval") ? "Awaiting approval" : "Needs attention";
       }
     } catch (error) {
       if (!isCurrent()) return;
@@ -1605,7 +1694,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       state.runningGoalId = "";
       persist();
       render();
-      toast(goal.status === "Done" ? "The team finished. Manager's final report is ready." : "The team run needs attention. Check task details and model routes.");
+      toast(goal.status === "Awaiting approval" ? ui("İşlem hazır; ayrıntıları onayını bekliyor.", "Action prepared; review and approve its details.") : goal.status === "Done" ? "The team finished. Manager's final report is ready." : "The team run needs attention. Check task details and model routes.");
     }
   }
 
@@ -1749,6 +1838,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       else if (name === "toggle-team-list") { state.teamListOpen = !state.teamListOpen; render(); }
       else if (name === "toggle-manager-panel") { state.managerPanelOpen = !state.managerPanelOpen; render(); }
       else if (name === "back-employees") navTo("employees");
+      else if (name === "refresh-actions") { refreshExternalActions(); return; }
+      else if (name === "approve-action" || name === "cancel-action") { decideExternalAction(action.dataset.externalAction, name === "approve-action"); return; }
       else if (name === "recover-sync") { recoverSync(); return; }
       else if (name === "resume-work") { state.emergency = false; persist(); render(); }
       else if (name === "run-goal") { runGoal(action.dataset.goal); return; }
@@ -1888,6 +1979,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   });
 
   document.addEventListener("change", function (event) {
+    if (event.target.matches("[data-use-connections]")) { state.useConnections = event.target.checked; return; }
     const input = event.target;
     if (input.matches("[data-interface-language]")) {
       window.codlyioI18n?.setLanguage(input.value);

@@ -752,3 +752,12 @@ td, .setting-row, .meeting-participant { border-color: var(--line); color: #4148
 .workspace-sync-notice[hidden] { display: none; }
 .manager-panel { height: min(78%, 760px); width: min(420px, calc(100% - 28px)); }
 @media (max-width: 640px) { .manager-panel { width: calc(100% - 20px); height: min(78%, 620px); } }
+
+.connection-mode { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:12px; cursor:pointer; }
+.connection-mode input { accent-color:var(--text); }
+.external-action-card { border:1px solid var(--border); border-radius:12px; padding:14px; margin:12px 0; background:var(--panel); min-width:0; }
+.external-action-card p,.external-action-card small { overflow-wrap:anywhere; }
+.external-action-card small { display:block; opacity:.72; font-size:11px; }
+.external-action-card details { margin:10px 0; }
+.external-action-card summary { cursor:pointer; font-size:12px; }
+.external-action-card pre { max-height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -8,7 +8,7 @@ export function parseTeamPlan(rawText, employees, id = crypto.randomUUID()) {
     if(!person || !String(item.title||'').trim()) throw new Error('Every step needs a title and an existing employee.');
     const dependencies=item.dependsOn === undefined ? (index?[index]:[]) : item.dependsOn;
     if(!Array.isArray(dependencies) || dependencies.some(n=>!Number.isInteger(n) || n<1 || n>index)) throw new Error('Task dependencies must refer to earlier steps.');
-    return {id:'task-'+id+'-'+index,title:String(item.title).trim().slice(0,240),deliverable:String(item.deliverable||item.title).slice(0,1200),assigneeId:person.id,assignee:person.name,department:person.department,dependsOn:[...new Set(dependencies)].map(n=>'task-'+id+'-'+(n-1)),status:'Planned',output:'',error:''};
+    return {id:'task-'+id+'-'+index,title:String(item.title).trim().slice(0,240),deliverable:String(item.deliverable||item.title).slice(0,1200),assigneeId:person.id,assignee:person.name,department:person.department,dependsOn:[...new Set(dependencies)].map(n=>'task-'+id+'-'+(n-1)),useConnections:item.useConnections===true,status:'Planned',output:'',error:''};
   });
   return {summary:String(plan.summary||'').slice(0,1600),tasks};
 }

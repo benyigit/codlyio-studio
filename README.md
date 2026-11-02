@@ -75,24 +75,27 @@ Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu
 - Bulut provider seçildiğinde görev prompt'u, çalışan talimatları ve önceki ekip çıktıları seçilen provider'a gönderilir. İstek oturumu doğrulayan runtime üzerinden sağlayıcıya gider.
 - Ollama/LM Studio seçildiğinde istek girilen model sunucusuna gider.
 - Yerel model runtime API'si `127.0.0.1` üzerinde dinler; canlı model runtime Vercel'dedir. Kalıcı şifreli anahtar kasası, ekip üyeliği/davetleri ve Hetzner dağıtımı henüz yoktur.
-- Node runtime'ı ana bilgisayar üzerinde çalıştırın. Sandbox, dosya sistemi aracı ve shell aracı henüz yoktur. OAuth bağlantıları aşağıdaki Composio yapılandırmasıyla açılır; dış araç yürütme döngüsü bu sürümde etkin değildir.
+- Node runtime'ı ana bilgisayar üzerinde çalıştırın. Sandbox, dosya sistemi aracı ve shell aracı henüz yoktur. OAuth bağlantıları aşağıdaki Composio yapılandırmasıyla açılır; dış araçlar aşağıdaki onay akışıyla çalışır.
 
 ## Henüz uygulanmayan ürün kapsamı
 
-Ekip üyeliği/davetleri, macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, harici araç yürütme, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
+Ekip üyeliği/davetleri, macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, onaysız otomasyon, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
 
 Plan onayı gerçek hedefleri başlatır. Çıktılar tamamlanan görevlerden listelenir ve indirilebilir. Kullanım başarılı sağlayıcı yanıtlarındaki token sayılarını gösterir; başarısız isteklerin sağlayıcıda maliyeti olabilir. USD sınırları kaydedilir; kesin maliyet doğrulanamadığı için herhangi bir parasal sınır varken model istekleri hem istemcide hem sunucuda engellenir. Sınırsız kullanım için bütçe alanlarını boş bırakın.
 
 ## Composio kurulumu
 
-Vercel ortam değişkenleri (yalnızca sunucuda):
+Vercel Studio projesinin Production ortamına yalnızca sunucuda kullanılan `COMPOSIO_API_KEY` ekleyin ve yeniden dağıtın. Anahtarın kapsamı: Tools read, Session management read/write, Session tool execution write, Connected accounts read/write, Auth configs read, Toolkits read. Tarayıcıya veya kaynak koda koymayın.
 
-- `COMPOSIO_API_KEY`: Composio proje anahtarı.
-- `COMPOSIO_AUTH_CONFIGS`: Uygulama görünen adlarını Composio auth config kimliklerine eşleyen JSON. Örnek: `{"Gmail":"ac_...","Google Calendar":"ac_...","GitHub":"ac_..."}`.
+`supabase/migrations/20261102012555_external_actions.sql` migrasyonunu uygulayın. İşlem kayıtları Supabase RLS ile kullanıcıya özeldir; API ayrıca çalışma alanı sahipliğini doğrular. Her müşterinin Composio kimliği sunucuda Supabase kullanıcı kimliği + çalışma alanından türetilir. Müşteriler Codlyio sahibinin bağlantılarını kullanmaz; Entegrasyonlar bölümünden kendi hesaplarına OAuth izni verir. OAuth token'ları istemciye dönmez.
 
-Composio dashboard'da ilgili toolkits için auth config oluşturun. Entegrasyonlar ekranında bağlantıyı başlatın, Composio izin ekranını tamamlayın ve “Bağlantıları yenile”ye basın. Bağlantı kimliği sunucuda Supabase kullanıcı kimliği ve çalışma alanından türetilir; istemci başka bir kullanıcı kimliği seçemez. Uygulamaya yalnızca bağlantı adı/durumu döner, OAuth token'ları dönmez. Bağlantı kurmak araçların otomatik çalıştırılmasına izin vermez.
+Desteklenen uygulamalar Composio'nun yönetilen bağlantı akışını kullanır. Kendi OAuth uygulamanız veya özel yapılandırma gerekiyorsa isteğe bağlı `COMPOSIO_AUTH_CONFIGS` JSON eşlemesi ekleyin: `{"Gmail":"ac_...","GitHub":"ac_..."}`. Uygulama sağlayıcısının izin/onay şartları ayrıca geçerlidir. Meta Ads (`metaads`) yönetilen OAuth sağlamaz; `COMPOSIO_AUTH_CONFIGS` içinde `"Meta Ads"` yapılandırması gerekir.
 
-Kullanılan resmi API: [Connect Link](https://docs.composio.dev/reference/api-reference/connected-accounts/postConnectedAccountsLink), [hesap listesi](https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts). Canlı Composio hesabı ve anahtarı sağlanmadığından gerçek OAuth turu bu sürümde doğrulanmadı.
+Yönetici sohbetinde **Bağlı uygulamalarla işlem yap** seçeneğini açın, hedefi yazın ve ekip planını çalıştırın. Çalışan bağlantılar içinden uygun aracı bulur; araç, hesap ve tam parametrelerini onay kartında gösterir. **Onayla ve çalıştır** yalnızca bu kayıtlı işlemi yürütür. Sonraki araç işlemi yeniden onay bekler. Sonuçlar görev kartında ve Onaylar sayfasında görülebilir. DM konuşmaları metin yanıtlarıdır; araç akışı Yönetici planlarından başlar.
+
+İşlem önerileri sunucu anahtarıyla imzalanır ve sonradan değiştirilemez. Eşzamanlı iki onay tek çağrı yapar. Zaman aşımı veya kesin olmayan sonuç otomatik tekrarlanmaz; bağlı uygulamada kontrol gerektirir. Her görev en fazla 8 adım yürütür. Acil durdurma yeni işlemleri engeller; sağlayıcıya gönderilmiş işlem geri alınamaz. API anahtarı değişince bekleyen öneriler iptal edilip yeniden hazırlanmalıdır. Model anahtarları mevcut BYOK akışındadır; Composio anahtarının eklenmesi model sağlayıcı anahtarını sağlamaz.
+
+Resmi API: [Sessions](https://docs.composio.dev/docs/configuring-sessions), [araç arama](https://docs.composio.dev/reference/api-reference/tool-router/postToolRouterSessionBySessionIdSearch), [araç yürütme](https://docs.composio.dev/reference/api-reference/tool-router/postToolRouterSessionBySessionIdExecute). Test fixture'ı gerçek bir uygulamaya mesaj göndermez; canlı OAuth turu ve servis işlemi ayrıca doğrulanmalıdır.
 
 ## Testler
 

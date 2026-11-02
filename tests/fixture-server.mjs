@@ -1,3 +1,4 @@
+import {fixtureActions} from './action-ui-fixture.mjs';
 // Local-only deterministic UI fixture. Never deployed or used by production code.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -12,9 +13,9 @@ const server=createServer(async(req,res)=>{
  if(url.pathname.startsWith('/api/')) {
   let body='';for await(const part of req) body+=part;
   const request=new Request(url,{method:req.method,headers:req.headers,...(body?{body}:{})});
-  const response=await handleRuntime(request,{local:true,authorize:async()=>({id:'fixture'}),callModel:async(route,messages)=>{
+  const response=url.pathname==='/api/actions'?await fixtureActions(request):await handleRuntime(request,{local:true,authorize:async()=>({id:'fixture'}),callModel:async(route,messages)=>{
    const planning=messages[0].content.includes('Return only valid JSON');
-   return {text:planning?JSON.stringify({summary:'Araştırma ve uygulama taslağı için 9 adımlık plan hazırladım.',tasks:Array.from({length:9},(_,i)=>({title:['Pazar araştırması','Hedef kullanıcılar','Gereksinimler','Rezervasyon akışı','Veri modeli','Ekran taslağı','API taslağı','Test senaryoları','Teslim raporu'][i],assigneeId:'staff-1',deliverable:'Yazılı uygulama taslağı',dependsOn:i?[i]:[]}))}):'Test çıktısı: rezervasyon akışı ve uygulanacak adımlar hazır. Bu deterministik bir test yanıtıdır.',usage:{total_tokens:123}};
+   return {text:planning?JSON.stringify({summary:'Araştırma ve uygulama taslağı için 9 adımlık plan hazırladım.',tasks:Array.from({length:9},(_,i)=>({title:['Pazar araştırması','Hedef kullanıcılar','Gereksinimler','Rezervasyon akışı','Veri modeli','Ekran taslağı','API taslağı','Test senaryoları','Teslim raporu'][i],assigneeId:'staff-1',useConnections:i===0,deliverable:'Yazılı uygulama taslağı',dependsOn:i?[i]:[]}))}):'Test çıktısı: rezervasyon akışı ve uygulanacak adımlar hazır. Bu deterministik bir test yanıtıdır.',usage:{total_tokens:123}};
   }});
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return;
  }
