@@ -1317,3 +1317,11 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
   .office-dock { right: 8px; bottom: 40px; max-width: calc(100% - 60px); }
   .office-view:not(.office-view--manager-collapsed) .office-dock { display: none; }
 }
+
+/* Sign-in screen */
+.auth-notice[hidden] { display: none; }
+.auth-screen::before { content: ""; position: fixed; z-index: 0; right: 0; bottom: 0; left: 0; height: 48%; background: repeating-linear-gradient(135deg, rgba(255,255,255,.11) 0 1px, transparent 1px 26px); -webkit-mask-image: linear-gradient(to top, #000 0%, #000 35%, transparent 100%); mask-image: linear-gradient(to top, #000 0%, #000 35%, transparent 100%); pointer-events: none; }
+.auth-screen > * { position: relative; z-index: 1; }
+.auth-card .auth-brand { flex: 0 0 auto; height: auto; margin-bottom: 26px; }
+.auth-card .auth-brand .brand-logo, .onboarding-card .onboarding-brand .brand-logo { width: 54px; height: 54px; }
+:root.light-theme .auth-screen::before { background: repeating-linear-gradient(135deg, rgba(32,35,48,.13) 0 1px, transparent 1px 26px); }
