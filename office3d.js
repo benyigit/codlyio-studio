@@ -12,8 +12,8 @@ export function getDepartmentColor(department) {
 }
 const WORKER_GROUND = 0.08;
 const ZOOM_MIN = 0.62;
-const ZOOM_MAX = 4.5;
-const state = { renderer: null, scene: null, camera: null, observer: null, raycaster: null, pointer: null, workers: new Map(), container: null, labelLayer: null, roomLabels: [], labelPosition: new THREE.Vector3(), visible: false, options: {}, azimuth: 0.72, dragAzimuth: 0, polar: 0.96, distance: 82, selected: "", lastTime: 0, lastLabelUpdate: 0, onSelect: null, onHover: null, onZoom: null, hovered: "", ground: null, lastMapScale: null };
+const ZOOM_MAX = 6;
+const state = { renderer: null, scene: null, camera: null, observer: null, raycaster: null, pointer: null, workers: new Map(), container: null, labelLayer: null, roomLabels: [], labelPosition: new THREE.Vector3(), visible: false, options: {}, azimuth: 0.72, dragAzimuth: 0, polar: 0.96, distance: 82, selected: "", lastTime: 0, lastLabelUpdate: 0, target: new THREE.Vector3(0, 0.2, 0), onSelect: null, onHover: null, onZoom: null, hovered: "", ground: null, lastMapScale: null };
 
 function material(color, roughness = 0.78, extra = {}) {
   return new THREE.MeshStandardMaterial(Object.assign({ color, roughness }, extra));
@@ -148,13 +148,14 @@ function buildOffice() {
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.64; ground.receiveShadow = true; scene.add(ground);
   const layout = createOfficeInterior(THREE, scene);
   state.roomLabels = layout.labels;
+  state.target.set((layout.bounds.minX + layout.bounds.maxX) / 2, 0.2, (layout.bounds.minZ + layout.bounds.maxZ) / 2);
   const camera = new THREE.OrthographicCamera(-12, 12, 12, -12, .1, 180);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.domElement.className = "office-3d-canvas";
-  renderer.domElement.setAttribute("aria-label", "Interactive 3D AI office. Drag to orbit, scroll to zoom.");
+  renderer.domElement.setAttribute("aria-label", "Interactive 3D AI office. Drag to move, right-drag to rotate, scroll to zoom, arrow keys to pan.");
   renderer.domElement.setAttribute("role", "application");
   Object.assign(state, { scene, camera, renderer, layout, raycaster: new THREE.Raycaster(), pointer: new THREE.Vector2() });
   buildCamera(); return state;
@@ -383,7 +384,7 @@ function buildCamera() {
   const height = Math.max(state.container?.clientHeight || 500, 300);
   const aspect = width / height;
   // Keep the whole floor visible while using more of the tall Office viewport.
-  const size = Math.max(60, 85 / aspect);
+  const size = Math.max(66, 94 / aspect);
   state.camera.left = -size * aspect / 2;
   state.camera.right = size * aspect / 2;
   state.camera.top = size / 2;
@@ -401,7 +402,7 @@ function updateCameraPosition() {
   if (!state.camera) return;
   const theta = state.azimuth + state.dragAzimuth;
   const sin = Math.sin(state.polar);
-  const target = new THREE.Vector3(0, 0.2, 0);
+  const target = state.target;
   state.camera.position.set(
     target.x + state.distance * sin * Math.sin(theta),
     target.y + state.distance * Math.cos(state.polar),
@@ -503,11 +504,14 @@ function animate(time) {
     const complete = !worker.path?.length || worker.pathIndex >= worker.path.length;
     if (worker.pathKey === "home" && worker.status === "Idle" && complete && !state.options.reduceMotion && now >= worker.nextWanderAt) {
       const returning = worker.wanderState === "going";
-      const target = returning ? worker.home : { x: worker.home.x + (Math.random() - .5) * 3.5, z: worker.home.z + (Math.random() - .5) * 3.5 };
+      // Now and then an idle teammate takes a restroom break instead of a stretch.
+      const spots = state.layout.restroomSpots || [];
+      const restroom = !returning && spots.length && Math.random() < 0.2 ? spots[Math.floor(Math.random() * spots.length)] : null;
+      const target = returning ? worker.home : restroom || { x: worker.home.x + (Math.random() - .5) * 3.5, z: worker.home.z + (Math.random() - .5) * 3.5 };
       const route = findOfficePath(state.layout, worker.group.position, target);
       worker.path = route.map(p => new THREE.Vector3(p.x, WORKER_GROUND, p.z));
       worker.pathIndex = 0; worker.wanderState = returning ? "waiting" : "going";
-      worker.nextWanderAt = now + (returning ? 16000 : 7000);
+      worker.nextWanderAt = now + (returning ? 16000 : restroom ? 26000 : 7000);
     }
     const routeTarget = worker.path?.[worker.pathIndex] || worker.group.position;
     const distance = Math.hypot(worker.group.position.x - routeTarget.x, worker.group.position.z - routeTarget.z);
@@ -534,31 +538,85 @@ function animate(time) {
   updateWorldLabels();
 }
 
+// Left-drag pans across the floor, right-drag (or Shift+drag) orbits, the
+// wheel zooms toward the cursor, and arrows/WASD pan with Q/E to rotate.
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function groundPoint(clientX, clientY, rect) {
+  state.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  state.raycaster.setFromCamera(state.pointer, state.camera);
+  return state.raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+}
+
+function clampTarget() {
+  const b = state.layout?.bounds;
+  if (!b) return;
+  state.target.x = THREE.MathUtils.clamp(state.target.x, b.minX, b.maxX);
+  state.target.z = THREE.MathUtils.clamp(state.target.z, b.minZ, b.maxZ);
+}
+
+function panBy(dx, dy, width) {
+  const theta = state.azimuth + state.dragAzimuth;
+  const across = (state.camera.right - state.camera.left) / state.camera.zoom / Math.max(width, 1);
+  const along = across / Math.max(0.35, Math.cos(state.polar));
+  state.target.x += -Math.cos(theta) * dx * across - Math.sin(theta) * dy * along;
+  state.target.z += Math.sin(theta) * dx * across - Math.cos(theta) * dy * along;
+  clampTarget();
+  updateCameraPosition();
+}
+
+function zoomAt(factor, clientX, clientY) {
+  const rect = state.renderer.domElement.getBoundingClientRect();
+  const before = clientX == null ? null : groundPoint(clientX, clientY, rect);
+  state.camera.zoom = THREE.MathUtils.clamp(state.camera.zoom * factor, ZOOM_MIN, ZOOM_MAX);
+  state.camera.updateProjectionMatrix();
+  const after = before && groundPoint(clientX, clientY, rect);
+  if (before && after) {
+    state.target.x += before.x - after.x;
+    state.target.z += before.z - after.z;
+    clampTarget();
+    updateCameraPosition();
+  }
+  state.options.mapScale = state.camera.zoom;
+  state.lastMapScale = state.camera.zoom;
+  if (state.onZoom) state.onZoom(state.camera.zoom);
+}
+
+function resetView() {
+  const b = state.layout.bounds;
+  state.target.set((b.minX + b.maxX) / 2, 0.2, (b.minZ + b.maxZ) / 2);
+  state.dragAzimuth = 0;
+  state.polar = 0.96;
+  zoomAt(1 / state.camera.zoom);
+  updateCameraPosition();
+}
+
 function setupInteraction() {
   const canvas = state.renderer.domElement;
+  canvas.tabIndex = 0;
   let down = null;
   let dragged = false;
-  const updateHover = (event) => {
+  const workerAt = (event) => {
     const rect = canvas.getBoundingClientRect();
     state.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     state.raycaster.setFromCamera(state.pointer, state.camera);
     const roots = Array.from(state.workers.values()).map((worker) => worker.group);
-    const hit = state.raycaster.intersectObjects(roots, true).find((item) => {
-      let node = item.object;
-      while (node && !node.userData.employeeId) node = node.parent;
-      return Boolean(node?.userData.employeeId);
-    });
-    let node = hit?.object;
+    let node = state.raycaster.intersectObjects(roots, true)[0]?.object;
     while (node && !node.userData.employeeId) node = node.parent;
-    const worker = node ? state.workers.get(node.userData.employeeId) : null;
+    return node ? state.workers.get(node.userData.employeeId) : null;
+  };
+  const updateHover = (event) => {
+    const worker = workerAt(event);
     state.hovered = worker?.person.id || "";
     canvas.style.cursor = down ? "grabbing" : worker ? "pointer" : "grab";
-    if (state.onHover) state.onHover(worker?.person || null, event, rect);
+    if (state.onHover) state.onHover(worker?.person || null, event, canvas.getBoundingClientRect());
   };
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("pointerdown", (event) => {
-    down = { x: event.clientX, y: event.clientY, azimuth: state.dragAzimuth, polar: state.polar };
+    const orbit = event.button === 2 || event.shiftKey;
+    down = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, orbit, azimuth: state.dragAzimuth, polar: state.polar };
     dragged = false;
     canvas.setPointerCapture(event.pointerId);
+    canvas.focus({ preventScroll: true });
     canvas.classList.add("dragging");
   });
   canvas.addEventListener("pointermove", (event) => {
@@ -571,22 +629,19 @@ function setupInteraction() {
     if (Math.abs(dx) + Math.abs(dy) > 5) dragged = true;
     if (!dragged) { updateHover(event); return; }
     if (state.onHover) state.onHover(null, event, canvas.getBoundingClientRect());
-    state.dragAzimuth = down.azimuth + dx * 0.008;
-    state.polar = THREE.MathUtils.clamp(down.polar + dy * 0.004, 0.44, 1.42);
-    updateCameraPosition();
+    canvas.style.cursor = "grabbing";
+    if (down.orbit) {
+      state.dragAzimuth = down.azimuth + dx * 0.008;
+      state.polar = THREE.MathUtils.clamp(down.polar + dy * 0.004, 0.44, 1.42);
+      updateCameraPosition();
+    } else panBy(event.clientX - down.lastX, event.clientY - down.lastY, canvas.clientWidth);
+    down.lastX = event.clientX;
+    down.lastY = event.clientY;
   });
   const release = (event) => {
     if (!down) return;
-    if (!dragged) {
-      const rect = canvas.getBoundingClientRect();
-      state.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      state.raycaster.setFromCamera(state.pointer, state.camera);
-      const hits = state.raycaster.intersectObjects(state.scene.children, true);
-      const selected = hits.map((hit) => {
-        let node = hit.object;
-        while (node && !node.userData.employeeId) node = node.parent;
-        return node?.userData.employeeId;
-      }).find(Boolean);
+    if (!dragged && event.button !== 2) {
+      const selected = workerAt(event)?.person.id;
       if (selected && state.onSelect) state.onSelect(selected);
     }
     down = null;
@@ -598,14 +653,25 @@ function setupInteraction() {
     state.hovered = "";
     if (state.onHover) state.onHover(null, event, canvas.getBoundingClientRect());
   });
+  canvas.addEventListener("dblclick", resetView);
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
-    state.camera.zoom = THREE.MathUtils.clamp(state.camera.zoom * (event.deltaY > 0 ? 0.9 : 1.1), ZOOM_MIN, ZOOM_MAX);
-    state.options.mapScale = state.camera.zoom;
-    state.lastMapScale = state.camera.zoom;
-    state.camera.updateProjectionMatrix();
-    if (state.onZoom) state.onZoom(state.camera.zoom);
+    // Horizontal trackpad scrolling pans; vertical scrolling and pinch zoom.
+    if (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY)) { panBy(-event.deltaX, 0, canvas.clientWidth); return; }
+    zoomAt(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015)), event.clientX, event.clientY);
   }, { passive: false });
+  canvas.addEventListener("keydown", (event) => {
+    const step = 60;
+    const pans = { ArrowLeft: [step, 0], a: [step, 0], ArrowRight: [-step, 0], d: [-step, 0], ArrowUp: [0, step], w: [0, step], ArrowDown: [0, -step], s: [0, -step] };
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (pans[key]) panBy(pans[key][0], pans[key][1], canvas.clientWidth);
+    else if (key === "q" || key === "e") { state.dragAzimuth += key === "q" ? -0.12 : 0.12; updateCameraPosition(); }
+    else if (key === "+" || key === "=") zoomAt(1.15);
+    else if (key === "-") zoomAt(1 / 1.15);
+    else if (key === "0" || key === "Home") resetView();
+    else return;
+    event.preventDefault();
+  });
 }
 
 // The lobby sign shows the workspace name and, once uploaded, its logo.
