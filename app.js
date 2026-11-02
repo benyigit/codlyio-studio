@@ -282,6 +282,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   let activatingUserId = "";
   let authSubscription = null;
   let workspaceSubscription = null;
+  let returnedFromConnection = new URLSearchParams(window.location.search).get("connections") === "updated";
+  if (returnedFromConnection) history.replaceState(null, "", window.location.pathname + window.location.hash);
   let authMode = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery" ? "update-password" : "signin";
   let authNotice = "";
   let authNoticeIsError = false;
@@ -558,6 +560,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         return;
       }
       hideAuthScreen();
+      if (returnedFromConnection) { returnedFromConnection = false; state.currentPage = "integrations"; state.integrationsChecked = false; }
       syncRuntime();
       render();
     } catch (error) {
@@ -721,7 +724,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     currentSnapshot.activeWorkspaceId = workspace.id;
     applySnapshot(currentSnapshot);
     state.serverRoutes = {};
-    state.integrationAccounts = []; state.integrationNotice = "";
+    state.integrationAccounts = []; state.integrationNotice = ""; state.integrationsChecked = false;
     syncRuntime();
     state.currentPage = "office";
     state.selectedEmployee = "";
@@ -793,7 +796,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     state.workspaceMenuOpen = false;
     applySnapshot(currentSnapshot);
     state.serverRoutes = {};
-    state.integrationAccounts = []; state.integrationNotice = "";
+    state.integrationAccounts = []; state.integrationNotice = ""; state.integrationsChecked = false;
     syncRuntime();
     state.currentPage = "office";
     state.selectedEmployee = "";
@@ -1157,46 +1160,92 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   const INTEGRATIONS = [
-    ["Instagram", "Publish approved posts, Reels and stories.", "Social"], ["Facebook", "Post to Pages and read comments and insights.", "Social"],
-    ["Gmail", "Read, sort and summarize email; draft replies.", "Email"], ["Google Calendar", "Read your calendar and prepare meetings.", "Calendar"],
-    ["Google Drive", "Find, read and organize files.", "Documents"], ["Google Sheets", "Read sheets and update rows.", "Documents"],
-    ["GitHub", "Read repositories and prepare issues or changes for approval.", "Projects"], ["Meta Ads", "Read ad accounts and prepare campaign changes for approval.", "Ads & analytics"],
-    ["Google Ads", "Read campaigns and prepare changes for approval.", "Ads & analytics"], ["Google Analytics", "Read traffic and conversion metrics.", "Ads & analytics"],
-    ["Notion", "Read pages and databases, and add pages.", "Documents"], ["Slack", "Read channels and prepare messages.", "Chat"],
-    ["HubSpot", "Manage contacts, companies and deals.", "CRM"], ["LinkedIn", "Post to a page and read posts.", "Social"],
-    ["YouTube", "Manage channel videos and read performance.", "Social"], ["Trello", "Manage boards and cards.", "Projects"],
-    ["Shopify", "Read products and orders.", "Commerce"], ["Figma", "Read and organize design files.", "Design & web"]
+    ["Instagram", "Publish approved posts, Reels and stories.", "Social", "instagram"], ["Facebook", "Post to Pages and read comments and insights.", "Social", "facebook"],
+    ["Gmail", "Read, sort and summarize email; draft replies.", "Email", "gmail"], ["Google Calendar", "Read your calendar and prepare meetings.", "Calendar", "google-calendar"],
+    ["Google Drive", "Find, read and organize files.", "Documents", "google-drive"], ["Google Sheets", "Read sheets and update rows.", "Documents", "google-sheets"],
+    ["GitHub", "Read repositories and prepare issues or changes for approval.", "Projects", "github"], ["Meta Ads", "Read ad accounts and prepare campaign changes for approval.", "Ads & analytics", "meta"],
+    ["Google Ads", "Read campaigns and prepare changes for approval.", "Ads & analytics", "google-ads"], ["Google Analytics", "Read traffic and conversion metrics.", "Ads & analytics", "google-analytics"],
+    ["Notion", "Read pages and databases, and add pages.", "Documents", "notion"], ["Slack", "Read channels and prepare messages.", "Chat", "slack"],
+    ["HubSpot", "Manage contacts, companies and deals.", "CRM", "hubspot"], ["LinkedIn", "Post to a page and read posts.", "Social", "linkedin"],
+    ["YouTube", "Manage channel videos and read performance.", "Social", "youtube"], ["Trello", "Manage boards and cards.", "Projects", "trello"],
+    ["Shopify", "Read products and orders.", "Commerce", "shopify"], ["Figma", "Read and organize design files.", "Design & web", "figma"]
   ];
   const CATEGORIES = ["Popular", "Ads & analytics", "Email", "Calendar", "Documents", "Social", "Commerce", "CRM", "Projects", "Design & web", "Chat"];
+  const integrationKey = function (value) { return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
+  function integrationFor(toolkit) {
+    const key = integrationKey(toolkit);
+    return INTEGRATIONS.find(function (item) { return integrationKey(item[0]) === key || integrationKey(item[3]) === key; });
+  }
+  function integrationLogo(item, size) {
+    return '<span class="integration-logo' + (size ? " " + size : "") + '">' + (item ? '<img src="/assets/integrations/' + esc(item[3]) + '.svg" alt="" loading="lazy">' : '<span aria-hidden="true">◌</span>') + '</span>';
+  }
+  function connectionState(account) {
+    const status = String(account.status || "").toUpperCase();
+    if (account.disabled || status === "INACTIVE") return {key: "disabled", label: ui("Devre dışı", "Disabled"), rank: 2};
+    if (status === "ACTIVE") return {key: "connected", label: ui("Bağlı", "Connected"), rank: 3};
+    if (status === "INITIATED" || status === "INITIALIZING") return {key: "pending", label: ui("Onay bekleniyor", "Awaiting authorization"), rank: 1};
+    return {key: "error", label: status === "EXPIRED" ? ui("Süresi doldu", "Expired") : ui("Bağlantı hatası", "Connection failed"), rank: 0};
+  }
+  function integrationStatuses() {
+    const byName = {};
+    (state.integrationAccounts || []).forEach(function (account) {
+      const item = integrationFor(account.toolkit), name = item ? item[0] : account.toolkit;
+      const entry = byName[name] || (byName[name] = {item: item, name: name, accounts: [], best: null});
+      const current = connectionState(account);
+      entry.accounts.push(account);
+      if (!entry.best || current.rank > entry.best.rank) entry.best = current;
+    });
+    return byName;
+  }
 
   async function connectIntegration(name) {
     const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
+    const item = INTEGRATIONS.find(function (entry) { return entry[0] === name; });
     try {
       const result = await apiRequest("/api/integrations", {integration: name});
       if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
-      showModal(ui("Hesabını Composio ile bağla", "Connect your account with Composio"), '<p>' + ui("Composio izin ekranında istenen erişimleri incele. Bağlantı bu Codlyio hesabına ve çalışma alanına ait olacak.", "Review the requested access on Composio. This connection belongs to this Codlyio account and workspace.") + '</p><a class="button primary" target="_blank" rel="noopener noreferrer" href="' + esc(result.redirectUrl) + '">' + ui("Composio’da devam et", "Continue in Composio") + '</a>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>');
-    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; showModal("Composio", '<p>' + esc(error.message) + '</p>', '<button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button>'); }
+      state.integrationAwaitingReturn = true;
+      showModal(ui(name + " hesabını bağla", "Connect " + name), '<div class="integration-modal-hero">' + integrationLogo(item, "large") + '<span class="integration-modal-link" aria-hidden="true"></span><span class="integration-logo large integration-brand"><img src="/brand-mark.png" alt=""></span></div><p>' + ui("Güvenli yetkilendirme sayfası yeni sekmede açılacak. İstenen erişimleri incele ve onayla; bağlantı yalnızca bu hesaba ve çalışma alanına ait olur.", "A secure authorization page opens in a new tab. Review and approve the requested access; the connection belongs only to this account and workspace.") + '</p><ul class="integration-modal-points"><li>' + ui("Hiçbir işlem onayın olmadan çalışmaz.", "Nothing runs without your approval.") + '</li><li>' + ui("Bağlantıyı istediğin zaman kaldırabilirsin.", "You can remove the connection at any time.") + '</li></ul>', '<div class="modal-actions"><button class="button" data-action="close-modal">' + ui("Vazgeç", "Cancel") + '</button><a class="button primary" target="_blank" rel="noopener noreferrer" data-action="integration-authorize" href="' + esc(result.redirectUrl) + '">' + ui("Devam et", "Continue") + ' <span aria-hidden="true">↗</span></a></div>', "integration-modal");
+    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; showModal(ui(name + " bağlanamadı", "Couldn’t connect " + name), '<div class="integration-modal-hero">' + integrationLogo(item, "large") + '</div><p>' + esc(error.message) + '</p>', '<div class="modal-actions"><button class="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button></div>', "integration-modal"); }
   }
-  async function refreshIntegrations() {
+  async function refreshIntegrations(silent) {
     const owner = cloudUser?.id, workspace = state.activeWorkspaceId;
+    state.integrationsLoading = true;
+    if (!silent && state.currentPage === "integrations") render();
     try {
       const result = await apiRequest("/api/integrations");
       if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return;
-      state.integrationAccounts = result.accounts;
-      state.integrationNotice = result.hasMore ? ui("İlk 100 bağlantı gösteriliyor.", "Showing the first 100 connections.") : ui("Bağlantılar güncellendi.", "Connections refreshed.");
-      render();
-    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; state.integrationNotice = error.message; render(); }
+      state.integrationAccounts = result.accounts || [];
+      state.integrationNotice = result.hasMore ? ui("İlk 100 bağlantı gösteriliyor.", "Showing the first 100 connections.") : silent ? "" : ui("Bağlantılar güncellendi.", "Connections refreshed.");
+    } catch(error) { if (cloudUser?.id !== owner || state.activeWorkspaceId !== workspace) return; state.integrationNotice = error.message; }
+    state.integrationsLoading = false;
+    if (state.currentPage === "integrations") render();
   }
 
   function renderIntegrations() {
+    if (!state.integrationsChecked && cloudUser) { state.integrationsChecked = true; setTimeout(function () { refreshIntegrations(true); }, 0); }
+    const statuses = integrationStatuses();
+    const connected = Object.keys(statuses).map(function (name) { return statuses[name]; }).sort(function (a, b) { return b.best.rank - a.best.rank || a.name.localeCompare(b.name); });
+    const activeCount = connected.filter(function (entry) { return entry.best.key === "connected"; }).length;
     const categories = CATEGORIES.map(function (category) { return '<button class="filter-chip ' + (state.integrationCategory === category ? "active" : "") + '" data-integration-category="' + esc(category) + '">' + esc(category) + '</button>'; }).join("");
     const matches = INTEGRATIONS.filter(function (item) {
       const categoryMatch = state.integrationCategory === "Popular" || item[2] === state.integrationCategory;
       const searchMatch = (item[0] + " " + item[1]).toLowerCase().includes(state.integrationSearch.toLowerCase());
       return categoryMatch && searchMatch;
     });
-    return '<div class="page">' + pageHeader("Integrations", "Connect apps through Composio. Each connection is scoped to this account and workspace.", '<button class="button" data-action="refresh-integrations">' + ui("Bağlantıları yenile", "Refresh connections") + '</button>') + '<p role="status">' + esc(state.integrationNotice || "") + '</p>' + ((state.integrationAccounts || []).length ? '<section class="card">' + state.integrationAccounts.map(account => '<div class="setting-row"><strong>' + esc(account.toolkit) + '</strong><span>' + esc(account.status) + '</span></div>').join("") + '</section>' : "") + '<div class="card" style="margin-bottom:15px"><h3>1,000+ apps</h3><p>Connections use Composio. Authorize each app before use.</p></div><div class="tabs">' + categories + '</div><div class="search-row"><input class="search-input" id="integration-search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + matches.map(function (item) { return '<article class="integration-card"><div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p></div><button class="button small" data-action="connect-integration" data-integration="' + esc(item[0]) + '">Connection setup</button></article>'; }).join("") + '</div><div class="demo-note" style="margin-top:12px">Connecting an account does not run actions. Employees request approval before each external operation.</div></div>';
+    const connectedSection = connected.length ? '<section class="integration-connected"><div class="integration-section-head"><h2>' + ui("Bağlı uygulamalar", "Connected apps") + '</h2><span>' + activeCount + ' / ' + connected.length + '</span></div><div class="integration-connected-list">' + connected.map(function (entry) {
+      const count = entry.accounts.length;
+      return '<article class="integration-connected-card ' + entry.best.key + '">' + integrationLogo(entry.item) + '<div class="integration-connected-copy"><strong>' + esc(entry.name) + '</strong><div class="integration-connected-meta"><span class="integration-status ' + entry.best.key + '"><i></i>' + esc(entry.best.label) + '</span><span>' + (count > 1 ? count + ' ' + ui("hesap", "accounts") : esc(entry.accounts[0].alias && entry.accounts[0].alias !== entry.accounts[0].id ? entry.accounts[0].alias : ui("1 hesap", "1 account"))) + '</span></div></div>' + (entry.best.key !== "connected" && entry.item ? '<button class="button small" data-action="connect-integration" data-integration="' + esc(entry.item[0]) + '">' + (entry.best.key === "pending" ? ui("Kurulumu tamamla", "Finish setup") : ui("Yeniden bağla", "Reconnect")) + '</button>' : '') + '</article>';
+    }).join("") + '</div></section>' : '<section class="integration-empty"><div class="integration-empty-logos">' + INTEGRATIONS.slice(0, 5).map(function (item) { return integrationLogo(item, "small"); }).join("") + '</div><div><strong>' + ui("Henüz bağlı uygulama yok", "No apps connected yet") + '</strong><span>' + ui("Aşağıdan bir uygulama seç; çalışanların onayınla o uygulamada iş yapabilsin.", "Pick an app below so your employees can work in it with your approval.") + '</span></div></section>';
+    const cards = matches.length ? matches.map(function (item) {
+      const entry = statuses[item[0]], key = entry ? entry.best.key : "";
+      const action = key === "connected" ? ui("Hesap ekle", "Add account") : key === "pending" ? ui("Kurulumu tamamla", "Finish setup") : key ? ui("Yeniden bağla", "Reconnect") : "Connection setup";
+      return '<article class="integration-card ' + key + '"><div class="integration-card-top">' + integrationLogo(item) + (entry ? '<span class="integration-status ' + key + '"><i></i>' + esc(entry.best.label) + '</span>' : '<span class="integration-category">' + esc(item[2]) + '</span>') + '</div><h3>' + esc(item[0]) + '</h3><p>' + esc(item[1]) + '</p><button class="button small ' + (key ? "" : "integration-connect") + '" data-action="connect-integration" data-integration="' + esc(item[0]) + '">' + (key ? "" : '<span aria-hidden="true">+</span> ') + action + '</button></article>';
+    }).join("") : '<div class="integration-no-results">' + ui("Aramana uyan uygulama yok.", "No apps match your search.") + '</div>';
+    const refresh = '<button class="button" data-action="refresh-integrations"' + (state.integrationsLoading ? ' disabled' : '') + '><span class="integration-refresh-icon' + (state.integrationsLoading ? ' spinning' : '') + '" aria-hidden="true">↻</span> ' + ui("Bağlantıları yenile", "Refresh connections") + '</button>';
+    return '<div class="page integrations-page">' + pageHeader("Integrations", "Connect the apps your team works with. Each connection is scoped to this account and workspace.", refresh) + (state.integrationNotice ? '<p class="integration-notice" role="status">' + esc(state.integrationNotice) + '</p>' : '<p class="integration-notice" role="status"></p>') + connectedSection + '<div class="integration-toolbar"><div class="integration-filters">' + categories + '</div><input class="search-input" id="integration-search" type="search" placeholder="Search apps" value="' + esc(state.integrationSearch) + '"></div><div class="integration-list">' + cards + '</div><div class="integration-footnote"><span aria-hidden="true">🔒</span> Connecting an account does not run actions. Employees request approval before each external operation.</div></div>';
   }
+
 
   function renderWorkflows() {
     const rows = state.workflows.map(function (workflow) { return '<article class="workflow-row"><div><strong>' + esc(workflow.name) + '</strong><span>' + esc(workflow.schedule) + ' · ' + esc(workflow.timeZone) + ' · ' + esc(workflow.prompt) + '</span></div><button class="switch ' + (workflow.active ? "on" : "") + '" data-action="toggle-workflow" data-workflow="' + esc(workflow.id) + '"></button></article>'; }).join("");
@@ -1772,6 +1821,12 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     return employee(item.dataset.employee);
   }
 
+  window.addEventListener("focus", function () {
+    if (!state.integrationAwaitingReturn || !cloudUser) return;
+    state.integrationAwaitingReturn = false;
+    refreshIntegrations();
+  });
+
   document.addEventListener("click", function (event) {
     const target = event.target;
     if (state.recovering) return;
@@ -1880,6 +1935,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         addActivity("Emergency stop enabled. No additional task will start after the current model request finishes.", "system");
         persist(); closeModal(); render(); toast("The team will stop after the current model request.");
       } else if (name === "connect-integration") { connectIntegration(action.dataset.integration); return; }
+      else if (name === "integration-authorize") { state.integrationAwaitingReturn = true; setTimeout(closeModal, 0); return; }
       else if (name === "refresh-integrations") { refreshIntegrations(); return; }
       else if (name === "toggle-workflow") {
         const workflow = state.workflows.find(function (item) { return item.id === action.dataset.workflow; });

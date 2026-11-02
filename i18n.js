@@ -368,16 +368,16 @@
     "Yinelenen iş akışlarını burada taslak olarak hazırlayabilirsin. Arka planda zamanlanmış çalıştırma henüz bağlı değil."
   ],
   [
-    "Connect apps through Composio. Each connection is scoped to this account and workspace.",
-    "Uygulamaları Composio üzerinden bağla. Her bağlantı bu hesaba ve çalışma alanına özeldir."
+    "Connect the apps your team works with. Each connection is scoped to this account and workspace.",
+    "Ekibinin kullandığı uygulamaları bağla. Her bağlantı bu hesaba ve çalışma alanına özeldir."
   ],
   [
     "Connection setup",
-    "Bağlantıyı kur"
+    "Bağlan"
   ],
   [
-    "Connections use Composio. Authorize each app before use.",
-    "Bağlantılar Composio kullanır. Kullanımdan önce her uygulamaya izin ver."
+    "Authorize each app before use.",
+    "Kullanımdan önce her uygulamaya izin ver."
   ],
   [
     "Ad publishing requires a connected ad platform and verified spend reporting. Saving a budget alone does not enable campaigns.",
@@ -404,12 +404,12 @@
     "Model servisine erişilemiyor. Bağlantını kontrol edip yeniden giriş yap."
   ],
   [
-    "Composio is not configured yet. Add COMPOSIO_API_KEY on the server.",
-    "Composio henüz yapılandırılmadı. Sunucuda COMPOSIO_API_KEY tanımlanmalı."
+    "App connections are not configured on the server yet.",
+    "Uygulama bağlantıları sunucuda henüz yapılandırılmadı."
   ],
   [
-    "Create an auth configuration for this app in Composio and add its ID to COMPOSIO_AUTH_CONFIGS.",
-    "Composio’da bu uygulama için bağlantı yapılandırması oluşturulmalı ve kimliği COMPOSIO_AUTH_CONFIGS değişkenine eklenmeli."
+    "This app is not available to connect yet. Its server configuration is missing.",
+    "Bu uygulama henüz bağlanmaya hazır değil. Sunucu yapılandırması eksik."
   ],
   [
     "This provider endpoint is available only in the local runtime. Use an official cloud provider endpoint on Studio.",
@@ -429,7 +429,7 @@
   ],
   [
     "1,000+ apps",
-    "Composio bağlantıları"
+    "1.000+ uygulama"
   ]
 ].forEach(([en, tr]) => { englishToTurkish.set(en, tr); turkishToEnglish.set(tr, en); });
 

@@ -33,6 +33,7 @@ await mkdir(resolve(output, "vendor/three"), { recursive: true });
 for (const file of staticFiles) {
   await cp(resolve(root, file), resolve(output, file));
 }
+await cp(resolve(root, "assets"), resolve(output, "assets"), { recursive: true });
 
 const officePath = resolve(output, "office.html");
 const officeHtml = (await readFile(officePath, "utf8")).replace(
