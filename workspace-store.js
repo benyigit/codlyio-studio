@@ -31,6 +31,12 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     async signIn(email, password) {
       return unwrap(client.auth.signInWithPassword({ email, password }));
     },
+    async signInWithOAuth(provider, redirectTo = new URL("/office", window.location.origin).toString()) {
+      return unwrap(client.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo }
+      }));
+    },
     async signUp(email, password, redirectTo = new URL("/office", window.location.origin).toString()) {
       return unwrap(client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } }));
     },

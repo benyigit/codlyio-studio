@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Codlyio Studio e-posta doğrulaması</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f5f7;color:#202228;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Codlyio Studio hesabını etkinleştirmek için e-posta adresini doğrula.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f5f7;">
+      <tr><td align="center" style="padding:44px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;">
+          <tr><td style="padding:0 0 18px 4px;">
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+              <td valign="middle"><img src="https://www.codlyio.com/brand-mark.png" width="36" height="36" alt="Codlyio" style="display:block;width:36px;height:36px;border:0;border-radius:10px;"></td>
+              <td valign="middle" style="padding-left:11px;color:#202228;font-size:16px;font-weight:650;letter-spacing:-.3px;">codlyio <span style="color:#777d89;font-weight:450;">studio</span></td>
+            </tr></table>
+          </td></tr>
+          <tr><td style="padding:0;background:#fff;border:1px solid #e5e7eb;border-radius:18px;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+              <tr><td style="padding:38px 38px 10px;">
+                <p style="margin:0 0 11px;color:#777d89;font-size:11px;font-weight:650;letter-spacing:1.2px;text-transform:uppercase;">ÇALIŞMA ALANINA HOŞ GELDİN</p>
+                <h1 style="margin:0;color:#202228;font-size:29px;font-weight:640;line-height:1.2;letter-spacing:-.8px;">E-posta adresini doğrula</h1>
+                <p style="margin:16px 0 0;color:#5f6570;font-size:15px;line-height:1.75;">Codlyio Studio hesabını tamamlamak için bu adresin sana ait olduğunu doğrula. Ardından çalışma alanını oluşturmaya başlayabilirsin.</p>
+              </td></tr>
+              <tr><td style="padding:24px 38px 12px;">
+                <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 22px;border:1px solid #202228;border-radius:10px;background:#202228;color:#fff;font-size:14px;font-weight:620;line-height:1.2;text-decoration:none;">E-posta adresimi doğrula&nbsp; →</a>
+              </td></tr>
+              <tr><td style="padding:12px 38px 32px;">
+                <p style="margin:0;color:#777d89;font-size:12px;line-height:1.7;">Düğme açılmazsa bu bağlantıyı tarayıcına kopyala:</p>
+                <p style="margin:8px 0 0;word-break:break-all;font-size:12px;line-height:1.6;"><a href="{{ .ConfirmationURL }}" style="color:#465dc4;text-decoration:underline;">{{ .ConfirmationURL }}</a></p>
+              </td></tr>
+              <tr><td style="padding:19px 38px;border-top:1px solid #eceef1;background:#fafbfc;border-radius:0 0 18px 18px;">
+                <p style="margin:0;color:#818691;font-size:11px;line-height:1.7;">Bu hesap isteğini sen başlatmadıysan bu e-postayı yok sayabilirsin. Hesap doğrulama yapılmadan etkinleştirilmez.</p>
+                <p style="margin:10px 0 0;color:#a0a4ad;font-size:11px;line-height:1.65;">If you didn’t request this account, you can safely ignore this email.</p>
+              </td></tr>
+            </table>
+          </td></tr>
+          <tr><td align="center" style="padding:18px 12px 0;color:#969ba4;font-size:11px;line-height:1.7;">Codlyio Studio · <a href="https://www.codlyio.com/privacy" style="color:#777d89;text-decoration:underline;">Gizlilik</a> · <a href="https://www.codlyio.com/terms" style="color:#777d89;text-decoration:underline;">Koşullar</a></td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>

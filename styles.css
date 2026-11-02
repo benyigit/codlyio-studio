@@ -95,8 +95,19 @@ button { color: inherit; }
 .auth-field [aria-invalid="true"] { border-color: #d27d76; box-shadow: 0 0 0 3px #d27d761c; }
 .workspace-form-error { color: #e1a09a; font-size: 10px; line-height: 1.4; }
 .auth-submit { width: 100%; min-height: 40px; margin-top: 7px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 13px; color: #92909a; font-size: 10px; white-space: nowrap; }
+.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #34323b; content: ""; }
+.auth-social-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.auth-social-button { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 10px; padding: 0 14px; border: 1px solid #393741; border-radius: 9px; background: #111114; color: #efedf2; font: inherit; font-size: 12px; font-weight: 560; cursor: pointer; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
+.auth-social-button:hover { transform: translateY(-1px); border-color: #66616f; background: #1b1a20; }
+.auth-social-button:focus-visible { outline: 3px solid #8b7cf0; outline-offset: 2px; }
+.auth-social-button:disabled { cursor: wait; opacity: .7; }
+.auth-social-button img { width: 18px; height: 18px; object-fit: contain; }
+.auth-social-button[data-auth-provider="apple"] img { filter: invert(1); }
+.auth-social-button[data-auth-provider="github"] img { filter: invert(1); }
 .auth-switch { display: block; margin: 17px auto 0; padding: 4px; border: 0; background: transparent; color: #c7beff; font-size: 11px; cursor: pointer; }
 .auth-notice { margin: 0 0 16px; padding: 10px 12px; border: 1px solid #3b493f; border-radius: 8px; background: #17201a; color: #b9d7c1; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.auth-notice:empty { display: none; }
 .auth-notice.error { border-color: #51383a; background: #24191b; color: #e3aaa3; }
 .auth-footnote { margin: 26px 0 0; padding-top: 15px; border-top: 1px solid #2a292f; color: #777680; font-size: 9px; line-height: 1.5; text-align: center; }
 
@@ -768,6 +779,11 @@ td, .setting-row, .meeting-participant { border-color: var(--line); color: #4148
 .auth-notice { border-color: #cfe8d5; background: #f1faf3; color: #32734b; }
 .auth-notice.error { border-color: #f0d1cf; background: #fff4f2; color: #a7433c; }
 .auth-footnote { border-color: var(--line); color: #8790a0; }
+.auth-divider { color: #81899a; }
+.auth-divider::before, .auth-divider::after { background: #e5e8ef; }
+.auth-social-button { border-color: #dfe3ec; background: #fff; color: #252735; }
+.auth-social-button:hover { border-color: #b9bfce; background: #f7f8fb; }
+.auth-social-button[data-auth-provider="apple"] img, .auth-social-button[data-auth-provider="github"] img { filter: none; }
 .onboarding-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .workspace-profile-summary { display: grid; gap: 5px; margin: 12px 0 17px; padding: 12px; border: 1px solid #e5e2f6; border-radius: 9px; background: #f7f5ff; color: #4b3eb5; font-size: 10px; }
 .workspace-profile-summary span { color: #687083; line-height: 1.5; }

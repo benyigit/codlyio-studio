@@ -287,6 +287,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   let authMode = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery" ? "update-password" : "signin";
   let authNotice = "";
   let authNoticeIsError = false;
+  let authProviderBusy = false;
   state.dmPending = {};
   const runtimeClient = createRuntimeClient({
     getContext: () => ({userId: cloudUser?.id || "local", workspaceId: state.activeWorkspaceId}),
@@ -466,7 +467,17 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     authNotice = message || ""; authNoticeIsError = Boolean(isError);
     const title = { signin: ui("Çalışma alanına giriş yap", "Sign in to your workspace"), signup: ui("Hesabını oluştur", "Create your account"), reset: ui("Şifreni sıfırla", "Reset your password"), resend: ui("Doğrulama e-postası", "Confirmation email"), "update-password": ui("Yeni şifreni belirle", "Choose a new password") }[authMode];
     const emailOnly = authMode === "reset" || authMode === "resend";
-    authScreen.innerHTML = '<section class="auth-card"><div class="brand auth-brand"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""><span>Codlyio Studio</span></div><p class="eyebrow">YOUR AI WORKSPACE</p><h1>' + title + '</h1><form id="auth-form">' + (authMode !== "update-password" ? '<label class="auth-field"><span>' + ui("E-posta", "Email") + '</span><input name="email" type="email" autocomplete="email" required></label>' : '') + (!emailOnly ? '<label class="auth-field"><span>' + ui("Şifre", "Password") + '</span><input name="password" type="password" minlength="' + (authMode === "signin" ? "1" : "8") + '" autocomplete="' + (authMode === "signin" ? 'current-password' : 'new-password') + '" required></label>' : '') + '<button class="button primary auth-submit" type="submit">' + (emailOnly ? ui("E-posta gönder", "Send email") : authMode === "update-password" ? ui("Şifreyi güncelle", "Update password") : authMode === "signup" ? ui("Kayıt ol", "Sign up") : ui("Giriş yap", "Sign in")) + '</button></form><p role="status" class="auth-notice">' + esc(authNotice) + '</p><div class="auth-switch"><button class="text-button" data-auth-mode="' + (authMode === "signin" ? 'signup' : 'signin') + '">' + (authMode === "signin" ? ui("Hesap oluştur", "Create an account") : ui("Girişe dön", "Back to sign in")) + '</button></div>' + (authMode === "signin" ? '<div class="team-plan-actions"><button class="text-button" data-auth-mode="reset">' + ui("Şifremi unuttum", "Forgot password") + '</button><button class="text-button" data-auth-mode="resend">' + ui("Doğrulama e-postasını tekrar gönder", "Resend confirmation email") + '</button></div>' : '') + '</section>';
+    const socialProviders = [
+      ["google", "Google"], ["apple", "Apple"], ["github", "GitHub"]
+    ];
+    const socialAuth = ["signin", "signup"].includes(authMode)
+      ? '<div class="auth-divider"><span>' + ui("veya şununla devam et", "or continue with") + '</span></div><div class="auth-social-list">' + socialProviders.map(function (provider) {
+        const trLabel = provider[1] + (authMode === "signup" ? " ile kaydol" : " ile giriş yap");
+        const enLabel = (authMode === "signup" ? "Sign up with " : "Sign in with ") + provider[1];
+        return '<button class="auth-social-button" type="button" data-auth-provider="' + provider[0] + '"' + (authProviderBusy ? ' disabled aria-disabled="true"' : '') + '><img src="/assets/auth/' + provider[0] + '.svg" alt="" aria-hidden="true"><span>' + ui(trLabel, enLabel) + '</span></button>';
+      }).join("") + '</div>'
+      : '';
+    authScreen.innerHTML = '<section class="auth-card"><div class="brand auth-brand"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""><span>Codlyio Studio</span></div><p class="eyebrow">YOUR AI WORKSPACE</p><h1>' + title + '</h1><form id="auth-form">' + (authMode !== "update-password" ? '<label class="auth-field"><span>' + ui("E-posta", "Email") + '</span><input name="email" type="email" autocomplete="email" required></label>' : '') + (!emailOnly ? '<label class="auth-field"><span>' + ui("Şifre", "Password") + '</span><input name="password" type="password" minlength="' + (authMode === "signin" ? "1" : "8") + '" autocomplete="' + (authMode === "signin" ? 'current-password' : 'new-password') + '" required></label>' : '') + '<button class="button primary auth-submit" type="submit">' + (emailOnly ? ui("E-posta gönder", "Send email") : authMode === "update-password" ? ui("Şifreyi güncelle", "Update password") : authMode === "signup" ? ui("Kayıt ol", "Sign up") : ui("Giriş yap", "Sign in")) + '</button></form>' + socialAuth + '<p role="status" aria-live="polite" class="auth-notice' + (authNoticeIsError ? ' error' : '') + '">' + esc(authNotice) + '</p><div class="auth-switch"><button class="text-button" data-auth-mode="' + (authMode === "signin" ? 'signup' : 'signin') + '">' + (authMode === "signin" ? ui("Hesap oluştur", "Create an account") : ui("Girişe dön", "Back to sign in")) + '</button></div>' + (authMode === "signin" ? '<div class="team-plan-actions"><button class="text-button" data-auth-mode="reset">' + ui("Şifremi unuttum", "Forgot password") + '</button><button class="text-button" data-auth-mode="resend">' + ui("Doğrulama e-postasını tekrar gönder", "Resend confirmation email") + '</button></div>' : '') + '</section>';
     authScreen.classList.remove("hidden");
     workspaceOnboarding?.classList.add("hidden");
     document.querySelector(".shell").classList.add("hidden");
@@ -1964,6 +1975,26 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (authModeButton) {
       authMode = authModeButton.dataset.authMode;
       showAuthScreen();
+      return;
+    }
+    const authProviderButton = target.closest("[data-auth-provider]");
+    if (authProviderButton) {
+      if (!workspaceStore) {
+        showAuthScreen(ui("Kimlik doğrulama şu anda kullanılamıyor. Lütfen biraz sonra tekrar dene.", "Authentication is unavailable right now. Please try again shortly."), true);
+        return;
+      }
+      const provider = authProviderButton.dataset.authProvider;
+      authProviderBusy = true;
+      showAuthScreen(ui(provider + " ile güvenli bağlantı açılıyor…", "Opening secure " + provider + " sign-in…"));
+      workspaceStore.signInWithOAuth(provider)
+        .catch(function (error) {
+          authProviderBusy = false;
+          const providerNotConfigured = /unsupported provider|provider.*not enabled/i.test(error.message || "");
+          const message = providerNotConfigured
+            ? ui(provider + " girişi henüz yapılandırılmadı. OAuth bilgileri eklendiğinde kullanabilirsin.", provider + " sign-in is not configured yet. It will be available once its OAuth credentials are added.")
+            : error.message || ui("Bu giriş sağlayıcısı henüz etkinleştirilmemiş.", "This sign-in provider is not configured yet.");
+          showAuthScreen(message, true);
+        });
       return;
     }
     const nav = target.closest("[data-page]");
