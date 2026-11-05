@@ -11,6 +11,17 @@ test('managed connections create a user-scoped session then link the requested t
  const response=await handleComposio(make({workspaceId:'workspace-A',integration:'GitHub'}),{...options,configs:{},fetcher:async(url,init)=>{const body=JSON.parse(init.body);calls.push({path:url.pathname,body});return Response.json(url.pathname.endsWith('/link')?{redirect_url:'https://connect.composio.dev/link/fixture'}:{session_id:'trs_fixture'});}});
  assert.equal(response.status,200);assert.equal(calls.length,2);assert.equal(calls[0].body.user_id,composioUserId('user-A','workspace-A'));assert.deepEqual(calls[0].body.toolkits,{enable:['github']});assert.equal(calls[0].body.instant,false);assert.deepEqual(calls[0].body.proxy_execute,{enable:false});assert.equal(calls[1].body.toolkit,'github');
 });
+test('Pinterest uses Composio-managed OAuth and maps to its native toolkit',async()=>{
+ const calls=[];
+ const response=await handleComposio(make({workspaceId:'workspace-A',integration:'Pinterest'}),{...options,configs:{},fetcher:async(url,init)=>{calls.push({path:url.pathname,body:JSON.parse(init.body)});return Response.json(url.pathname.endsWith('/link')?{redirect_url:'https://connect.composio.dev/link/pinterest'}:{session_id:'trs_pinterest'});}});
+ assert.equal(response.status,200);assert.deepEqual(calls[0].body.toolkits,{enable:['pinterest']});assert.equal(calls[1].body.toolkit,'pinterest');
+});
+test('TikTok requires a customer-owned auth config and uses it for its link',async()=>{
+ const missing=await handleComposio(make({workspaceId:'workspace-A',integration:'TikTok'}),{...options,configs:{},fetcher:()=>assert.fail('TikTok must not attempt managed OAuth')});
+ assert.equal(missing.status,409);assert.match((await missing.json()).error,/own TikTok developer app/);
+ let sent;const linked=await handleComposio(make({workspaceId:'workspace-A',integration:'TikTok'}),{...options,configs:{TikTok:'ac_tiktok'},fetcher:async(url,init)=>{sent={path:url.pathname,body:JSON.parse(init.body)};return Response.json({redirect_url:'https://connect.composio.dev/link/tiktok'});}});
+ assert.equal(linked.status,200);assert.equal(sent.path,'/api/v3.1/connected_accounts/link');assert.equal(sent.body.auth_config_id,'ac_tiktok');assert.equal(sent.body.user_id,composioUserId('user-A','workspace-A'));
+});
 test('Meta Ads requires its configured auth application; unknown integration never creates broad sessions',async()=>{
  for(const integration of ['Meta Ads','__proto__','unknown']){
  const response=await handleComposio(make({workspaceId:'workspace-A',integration}),{...options,configs:{},fetcher:()=>assert.fail('Must not create a broad session')});assert.equal(response.status,409);
