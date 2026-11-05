@@ -127,7 +127,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       let workspaces = Array.isArray(stored.workspaces) ? stored.workspaces.filter(function (workspace) {
         return workspace && workspace.id && workspace.data && typeof workspace.data === "object";
       }).map(function (workspace) {
-        return { id: String(workspace.id), name: String(workspace.name || "Workspace"), data: workspace.data };
+        return Object.assign({}, workspace, { id: String(workspace.id), name: String(workspace.name || "Workspace"), data: workspace.data });
       }) : [];
       if (workspaces.length) {
         const activeWorkspace = workspaces.find(function (workspace) { return workspace.id === stored.activeWorkspaceId; }) || workspaces[0];
@@ -276,14 +276,19 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   let cloudSaveChain = Promise.resolve();
   let cloudRestoreInProgress = false;
   let cloudRevision = null;
+  let cloudRevisions = {};
   let office3DFailure = null;
   let cloudConflictNotified = false;
   let cloudSessionGeneration = 0;
   let activatingUserId = "";
   let authSubscription = null;
   let workspaceSubscription = null;
-  let returnedFromConnection = new URLSearchParams(window.location.search).get("connections") === "updated";
-  if (returnedFromConnection) history.replaceState(null, "", window.location.pathname + window.location.hash);
+  const initialSearch = new URLSearchParams(window.location.search);
+  let returnedFromConnection = initialSearch.get("connections") === "updated";
+  const inviteTokenFromUrl = initialSearch.get("invite");
+  const INVITE_STORE = "codly-workspace-invite-token";
+  if (inviteTokenFromUrl) { try { localStorage.setItem(INVITE_STORE, inviteTokenFromUrl); history.replaceState(null, "", window.location.pathname + window.location.hash); } catch { /* The invitation remains in the URL if this browser blocks local storage. */ } }
+  else if (returnedFromConnection) history.replaceState(null, "", window.location.pathname + window.location.hash);
   let authMode = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery" ? "update-password" : "signin";
   let authNotice = "";
   let authNoticeIsError = false;
@@ -310,6 +315,18 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   function draftKey() { return "codly-workspace-draft-" + (cloudUser?.id || "local"); }
   function readDraft() { try { return JSON.parse(localStorage.getItem(draftKey()) || "null"); } catch { return null; } }
   function saveDraft(snapshot) { if (cloudUser) localStorage.setItem(draftKey(), JSON.stringify(snapshot)); }
+  function remapWorkspaceIds(snapshot, idMap) {
+    if (!snapshot || !idMap || !Object.keys(idMap).length) return snapshot;
+    const copy = JSON.parse(JSON.stringify(snapshot));
+    if (Array.isArray(copy.workspaces)) copy.workspaces = copy.workspaces.map(workspace => Object.assign({}, workspace, { id: idMap[workspace.id] || workspace.id }));
+    if (copy.activeWorkspaceId) copy.activeWorkspaceId = idMap[copy.activeWorkspaceId] || copy.activeWorkspaceId;
+    return copy;
+  }
+  async function hashInviteToken(token) {
+    const bytes = new TextEncoder().encode(token);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
   function syncNotice() {
     let banner = document.getElementById("workspace-sync-notice");
     if (!banner) { banner = document.createElement("div"); banner.id = "workspace-sync-notice"; banner.className = "workspace-sync-notice"; banner.setAttribute("role", "status"); view.before(banner); }
@@ -389,6 +406,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       return {
         id: workspace.id,
         name: (currentData.workspaceProfile && currentData.workspaceProfile.name) || currentData.settings.workspaceName || workspace.name,
+        role: workspace.role,
+        ownerUserId: workspace.ownerUserId,
+        legacyId: workspace.legacyId,
+        composioScopeId: workspace.composioScopeId,
         data: currentData
       };
     });
@@ -396,6 +417,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       workspaces.push({
         id: activeWorkspaceId,
         name: (currentData.workspaceProfile && currentData.workspaceProfile.name) || currentData.settings.workspaceName || "Codlyio Studio",
+        role: "owner",
+        ownerUserId: cloudUser?.id || "",
+        legacyId: activeWorkspaceId,
+        composioScopeId: activeWorkspaceId,
         data: currentData
       });
     }
@@ -418,6 +443,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (!workspaceStore || !cloudUser || cloudRestoreInProgress || cloudSyncStatus === "conflict") return;
     const userId = cloudUser.id;
     const generation = cloudSessionGeneration;
+    const workspaceId = snapshot.activeWorkspaceId;
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(async function () {
       cloudSaveTimer = null;
@@ -425,10 +451,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       cloudSyncStatus = "syncing";
       cloudSaveChain = cloudSaveChain.catch(function () {}).then(function () {
         if (!cloudUser || cloudUser.id !== userId || cloudSessionGeneration !== generation) return;
-        const expectedRevision = cloudRevision;
+        const expectedRevision = workspaceStore.revisionFor(workspaceId) ?? (state.activeWorkspaceId === workspaceId ? cloudRevision : null);
         return workspaceStore.saveSnapshot(snapshot, userId, expectedRevision).then(function (revision) {
           if (cloudUser && cloudUser.id === userId && cloudSessionGeneration === generation) {
-            cloudRevision = revision;
+            cloudRevisions[workspaceId] = revision;
+            if (state.activeWorkspaceId === workspaceId) cloudRevision = revision;
             if (!state.apiOnline) syncRuntime();
             if (JSON.stringify(readDraft()) === JSON.stringify(snapshot)) localStorage.removeItem(draftKey());
           }
@@ -446,6 +473,47 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         console.error("Workspace sync failed:", error);
       } finally { syncNotice(); }
     }, 600);
+  }
+
+  async function flushCloudSave(snapshot) {
+    if (!workspaceStore || !cloudUser || cloudRestoreInProgress) return;
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+    const userId = cloudUser.id;
+    const generation = cloudSessionGeneration;
+    const workspaceId = snapshot.activeWorkspaceId;
+    cloudSaveChain = cloudSaveChain.catch(function () {}).then(async function () {
+      if (!cloudUser || cloudUser.id !== userId || cloudSessionGeneration !== generation) return;
+      const expectedRevision = workspaceStore.revisionFor(workspaceId) ?? (state.activeWorkspaceId === workspaceId ? cloudRevision : null);
+      const revision = await workspaceStore.saveSnapshot(snapshot, userId, expectedRevision);
+      if (cloudUser && cloudUser.id === userId && cloudSessionGeneration === generation) {
+        cloudRevisions[workspaceId] = revision;
+        if (state.activeWorkspaceId === workspaceId) cloudRevision = revision;
+        if (JSON.stringify(readDraft()) === JSON.stringify(snapshot)) localStorage.removeItem(draftKey());
+      }
+    });
+    await cloudSaveChain;
+  }
+
+  function watchWorkspaceSnapshot(userId, workspaceId) {
+    return workspaceStore.subscribeSnapshot(workspaceId, function (update) {
+      if (!cloudUser || cloudUser.id !== userId || state.activeWorkspaceId !== workspaceId || update.revision <= (cloudRevisions[workspaceId] || 0)) return;
+      const current = persistedSnapshot();
+      const activeData = current.workspaces.find(workspace => workspace.id === workspaceId)?.data;
+      if (JSON.stringify(update.data) === JSON.stringify(activeData)) {
+        cloudRevision = update.revision;
+        cloudRevisions[workspaceId] = update.revision;
+        return;
+      }
+      if (readDraft() || workInFlight() || cloudSaveTimer || ["syncing", "conflict", "error"].includes(cloudSyncStatus)) return;
+      cloudRevision = update.revision;
+      cloudRevisions[workspaceId] = update.revision;
+      current.workspaces = current.workspaces.map(workspace => workspace.id === workspaceId ? Object.assign({}, workspace, { data: update.data }) : workspace);
+      applySnapshot(current);
+      saveLocalSnapshot(persistedSnapshot());
+      cloudSyncStatus = "synced";
+      render();
+    }, userId);
   }
 
   function persist() {
@@ -529,40 +597,55 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     }
     cloudUser = user;
     cloudRevision = null;
+    cloudRevisions = {};
     cloudConflictNotified = false;
     cloudRestoreInProgress = true;
     cloudSyncStatus = "syncing";
     let migratedEmployeeNames = false;
     try {
-      const snapshot = await workspaceStore.loadSnapshot();
+      let invitedWorkspaceId = "";
+      const pendingInviteToken = localStorage.getItem(INVITE_STORE);
+      if (pendingInviteToken) {
+        try {
+          const accepted = await workspaceStore.acceptWorkspaceInvite(await hashInviteToken(pendingInviteToken));
+          invitedWorkspaceId = accepted?.[0]?.workspace_id || "";
+          localStorage.removeItem(INVITE_STORE);
+          if (inviteTokenFromUrl) history.replaceState(null, "", window.location.pathname + window.location.hash);
+          toast(ui("Çalışma alanı daveti kabul edildi.", "Workspace invitation accepted."));
+        } catch (inviteError) {
+          toast(inviteError.message || ui("Davet kabul edilemedi.", "Invitation could not be accepted."));
+        }
+      }
+      const snapshot = await workspaceStore.loadSnapshot(invitedWorkspaceId || state.activeWorkspaceId);
       if (cloudUser?.id !== user.id) return;
-      const draft = readDraft();
+      const draft = remapWorkspaceIds(readDraft(), snapshot?.legacyIdMap);
       if (snapshot) {
-        migratedEmployeeNames = (snapshot.data.employees || []).some(hasLegacyEmployeeName);
+        const selectedId = snapshot.activeWorkspaceId || snapshot.data.activeWorkspaceId;
+        const selected = snapshot.data.workspaces?.find(workspace => workspace.id === selectedId) || snapshot.data.workspaces?.[0];
+        migratedEmployeeNames = (selected?.data.employees || []).some(hasLegacyEmployeeName);
         applySnapshot(draft || snapshot.data);
+        state.activeWorkspaceId = snapshot.activeWorkspaceId || snapshot.data.activeWorkspaceId || state.activeWorkspaceId;
         cloudRevision = snapshot.revision;
+        cloudRevisions = snapshot.revisions || {};
         saveLocalSnapshot(persistedSnapshot());
       } else {
         if (localWorkspaceOwner() && localWorkspaceOwner() !== user.id) applySnapshot({});
         const initialSnapshot = persistedSnapshot();
+        const idMap = {};
+        initialSnapshot.workspaces = initialSnapshot.workspaces.map(workspace => {
+          const id = "workspace-" + crypto.randomUUID();
+          idMap[workspace.id] = id;
+          return Object.assign({}, workspace, { id, role: "owner", ownerUserId: user.id, legacyId: id, composioScopeId: id });
+        });
+        initialSnapshot.activeWorkspaceId = idMap[initialSnapshot.activeWorkspaceId] || initialSnapshot.workspaces[0]?.id;
+        applySnapshot(initialSnapshot);
         cloudRevision = await workspaceStore.saveSnapshot(initialSnapshot, user.id, null);
+        cloudRevisions = Object.assign({}, cloudRevisions, { [initialSnapshot.activeWorkspaceId]: cloudRevision });
         saveLocalSnapshot(initialSnapshot);
       }
       if (!cloudUser || cloudUser.id !== user.id) return;
       saveLocalWorkspaceOwner(user.id);
-      workspaceSubscription = workspaceStore.subscribeSnapshot(user.id, function (update) {
-        if (!cloudUser || cloudUser.id !== user.id || update.revision <= cloudRevision) return;
-        if (JSON.stringify(update.data) === JSON.stringify(persistedSnapshot())) {
-          cloudRevision = update.revision;
-          return;
-        }
-        if (readDraft() || workInFlight() || cloudSaveTimer || ["syncing", "conflict", "error"].includes(cloudSyncStatus)) return;
-        cloudRevision = update.revision;
-        applySnapshot(update.data);
-        saveLocalSnapshot(persistedSnapshot());
-        cloudSyncStatus = "synced";
-        render();
-      });
+      workspaceSubscription = watchWorkspaceSnapshot(user.id, state.activeWorkspaceId);
       cloudSyncStatus = draft && JSON.stringify(draft) !== JSON.stringify(snapshot?.data) ? "conflict" : "synced";
       if (cloudSyncStatus === "synced") localStorage.removeItem(draftKey());
       authNotice = "";
@@ -607,6 +690,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
           state.serverRoutes = {};
           cloudUser = null;
           cloudRevision = null;
+          cloudRevisions = {};
           if (workspaceSubscription) workspaceSubscription.unsubscribe();
           workspaceSubscription = null;
           cloudSyncStatus = "signed-out";
@@ -712,18 +796,29 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const switchButton = document.getElementById("workspace-switch");
     if (!menu) return;
     const workspaces = state.workspaces || [];
+    const activeWorkspace = workspaces.find(function (workspace) { return workspace.id === state.activeWorkspaceId; });
+    const canInvite = Boolean(cloudUser && activeWorkspace && ["owner", "admin"].includes(activeWorkspace.role));
     menu.innerHTML = '<div class="workspace-menu-title">Workspaces</div>' + workspaces.map(function (workspace) {
       const active = workspace.id === state.activeWorkspaceId;
       return '<button class="workspace-menu-item' + (active ? ' active' : '') + '" type="button" role="menuitemradio" aria-checked="' + active + '" data-workspace-id="' + esc(workspace.id) + '"><span class="workspace-menu-mark" aria-hidden="true">' + esc(String(workspace.name || "W").trim().charAt(0).toUpperCase()) + '</span><span class="workspace-menu-name">' + esc(workspace.name) + '</span><span class="workspace-menu-check" aria-hidden="true">' + (active ? '✓' : '') + '</span></button>';
-    }).join("") + '<div class="workspace-menu-separator"></div><button class="workspace-menu-create" type="button" data-action="create-workspace"><span aria-hidden="true">＋</span><span>Create workspace</span></button>';
+    }).join("") + '<div class="workspace-menu-separator"></div>' + (canInvite ? '<button class="workspace-menu-create" type="button" data-action="invite-workspace"><span aria-hidden="true">＋</span><span>Invite teammate</span></button>' : '') + '<button class="workspace-menu-create" type="button" data-action="create-workspace"><span aria-hidden="true">＋</span><span>Create workspace</span></button>';
     menu.classList.toggle("hidden", !state.workspaceMenuOpen);
     if (switchButton) switchButton.setAttribute("aria-expanded", String(state.workspaceMenuOpen));
   }
 
-  function switchWorkspace(workspaceId) {
+  async function switchWorkspace(workspaceId) {
     if (!canChangeWorkspace()) return;
     if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
     const currentSnapshot = persistedSnapshot();
+    if (cloudUser) {
+      try { await flushCloudSave(currentSnapshot); }
+      catch (error) {
+        cloudSyncStatus = error.code === "WORKSPACE_CONFLICT" ? "conflict" : "error";
+        syncNotice();
+        toast(error.message || ui("Çalışma alanı değiştirilemedi; eşitlenmemiş değişiklikler korunuyor.", "Could not switch workspaces; unsynced changes are preserved."));
+        return;
+      }
+    }
     state.workspaces = currentSnapshot.workspaces;
     const workspace = state.workspaces.find(function (item) { return item.id === workspaceId; });
     if (!workspace) return;
@@ -732,8 +827,12 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       renderWorkspaceMenu();
       return;
     }
+    if (workspaceSubscription) workspaceSubscription.unsubscribe();
+    workspaceSubscription = null;
+    cloudRevision = workspaceStore?.revisionFor(workspace.id) || null;
     currentSnapshot.activeWorkspaceId = workspace.id;
     applySnapshot(currentSnapshot);
+    if (cloudUser && workspaceStore) workspaceSubscription = watchWorkspaceSnapshot(cloudUser.id, workspace.id);
     state.serverRoutes = {};
     state.integrationAccounts = []; state.integrationNotice = ""; state.integrationsChecked = false;
     syncRuntime();
@@ -751,6 +850,28 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       '<label class="auth-field"><span>What do you want to build?</span><textarea name="description" maxlength="280" rows="3" placeholder="Briefly describe your company, project, or goals…"></textarea></label><label class="auth-field"><span>Website <em>optional</em></span><input name="website" type="url" maxlength="200" aria-describedby="workspace-website-error" placeholder="https://example.com"><span id="workspace-website-error" class="workspace-form-error hidden" role="alert">Enter a valid website URL.</span></label>' +
       '<div class="modal-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Create workspace</button></div></form>';
     showModal("Create a workspace", body, "", "workspace-create-modal");
+  }
+
+  function openWorkspaceInvite() {
+    const workspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    if (!workspace || !cloudUser || !["owner", "admin"].includes(workspace.role)) { toast(ui("Bu çalışma alanına üye davet etme yetkin yok.", "You cannot invite members to this workspace.")); return; }
+    const roleOptions = workspace.role === "owner" ? '<option value="member">Member</option><option value="admin">Admin</option>' : '<option value="member">Member</option>';
+    const body = '<p class="page-subtitle">Invite someone to <strong>' + esc(workspace.name) + '</strong>. They must sign in with the invited email address.</p><form id="workspace-invite-form"><label class="auth-field"><span>Email</span><input name="email" type="email" autocomplete="email" maxlength="320" required placeholder="teammate@example.com"></label><label class="auth-field"><span>Role</span><select name="role">' + roleOptions + '</select></label><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Create invite link</button></div></form>';
+    showModal("Invite a teammate", body, "", "workspace-create-modal");
+  }
+
+  async function createWorkspaceInvite(form) {
+    const workspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    if (!workspace || !cloudUser || !workspaceStore) return;
+    const data = new FormData(form);
+    const email = String(data.get("email") || "").trim().toLowerCase();
+    const role = String(data.get("role") || "member");
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const expires = await workspaceStore.createWorkspaceInvite(workspace.id, email, role, await hashInviteToken(token));
+    const expiry = Array.isArray(expires) ? expires[0]?.expires_at : expires?.expires_at;
+    const inviteUrl = new URL("/office?invite=" + encodeURIComponent(token), window.location.origin).toString();
+    showModal("Invitation link ready", '<p class="page-subtitle">Share this link with <strong>' + esc(email) + '</strong>. It expires ' + esc(expiry ? new Date(expiry).toLocaleString(studioLocale()) : "in 7 days") + ' and can only be accepted by that email account.</p><label class="auth-field"><span>One-time invite link</span><input id="workspace-invite-link" readonly value="' + esc(inviteUrl) + '"></label><div class="modal-actions"><button class="button" type="button" data-action="copy-workspace-invite">Copy link</button><button class="button primary" type="button" data-action="close-modal">Done</button></div>', "", "workspace-create-modal");
   }
 
   function createWorkspace(form) {
@@ -787,7 +908,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       createdAt: now
     };
     const currentSnapshot = persistedSnapshot();
-    const workspaceId = "workspace-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    const workspaceId = "workspace-" + crypto.randomUUID();
     currentSnapshot.workspaces.push({
       id: workspaceId,
       name: name,
@@ -2029,6 +2150,19 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         renderWorkspaceMenu();
         openWorkspaceCreation();
       }
+      else if (name === "invite-workspace") {
+        state.workspaceMenuOpen = false;
+        renderWorkspaceMenu();
+        openWorkspaceInvite();
+      }
+      else if (name === "copy-workspace-invite") {
+        const input = document.getElementById("workspace-invite-link");
+        if (input) {
+          const fallbackCopy = function () { input.focus(); input.select(); try { document.execCommand("copy"); } catch { /* Keep the link selected for manual copying. */ } toast(ui("Davet bağlantısı seçildi; kopyalamak için ⌘C / Ctrl+C kullan.", "Invite link selected; use ⌘C / Ctrl+C to copy.")); };
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(input.value).then(() => toast(ui("Davet bağlantısı kopyalandı.", "Invite link copied."))).catch(fallbackCopy);
+          else fallbackCopy();
+        }
+      }
       else if (name === "new-workflow") openWorkflowModal();
       else if (name === "new-meeting") openMeetingModal();
       else if (name === "coffee-break") startCoffeeBreak(false);
@@ -2312,6 +2446,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     } else if (event.target.id === "create-workspace-form") {
       event.preventDefault();
       createWorkspace(event.target);
+    } else if (event.target.id === "workspace-invite-form") {
+      event.preventDefault();
+      createWorkspaceInvite(event.target).catch(error => toast(error.message || ui("Davet oluşturulamadı.", "Could not create invitation.")));
     } else if (event.target.id === "manager-form") {
       event.preventDefault();
       const input = document.getElementById("manager-input");

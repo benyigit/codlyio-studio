@@ -44,14 +44,14 @@ Model anahtarları yalnızca açık sekmenin belleğindedir; hesabın snapshot'�
 - Meeting komutunda katılımcıların kendi model rotalarıyla söz alması ve Manager'ın toplantı notlarını özetlemesi
 - Manuel ve ara sıra otomatik kahve molası sahne davranışı
 - Görev, hedef ve Activity durumlarını tarayıcıda saklama
-- Supabase Auth ile e-posta/şifre hesabı ve kullanıcıya özel workspace snapshot eşitlemesi
+- Supabase Auth ile e-posta/şifre hesabı, workspace üyeliği, e-posta doğrulamalı davet ve üye bazlı RLS
 - Supabase ayarı yoksa localStorage tabanlı yerel modda çalışmaya devam etme
 
 ## Supabase kurulumu
 
 1. Supabase projesi oluşturun.
 2. Authentication → URL Configuration bölümünde Site URL'yi `http://127.0.0.1:4321` yapın ve `http://127.0.0.1:4321/office` adresini Additional Redirect URLs listesine ekleyin. Üretim alan adını yayınlama aşamasında ekleyin.
-3. SQL Editor'da [`supabase/migrations/20261016000000_workspace_snapshots.sql`](supabase/migrations/20261016000000_workspace_snapshots.sql) dosyasını çalıştırın. Tablo yalnızca oturum açmış kullanıcının kendi kaydını okuyup değiştirmesine izin veren RLS politikalarıyla oluşturulur.
+3. Migration dosyalarını tarih sırasıyla uygulayın: `20261016000000_workspace_snapshots.sql`, `20261102012555_external_actions.sql`, ardından `20261105194202_workspace_memberships.sql`. Son migration eski hesap snapshot tablosunu `private` şemasında saklar, her eski çalışma alanını ayrı tenant olarak taşır ve üyelik/davet RLS kurallarını açar. Canlı Supabase projesine bu son migration henüz uygulanmadıysa çalışma alanı davetleri kullanılamaz; mevcut sürüm eski tek kullanıcılı tabloya güvenli uyumluluk modu ile bağlanır.
 4. Proje URL'sini ve **publishable key** değerini `.env.local` dosyasına yazın. Sunucu bu dosyayı başlangıçta okur; dosya Git tarafından yok sayılır. Bunlar tarayıcı uygulamasına sunulmak üzere tasarlanmış istemci ayarlarıdır:
 
    `.env.local`:
@@ -64,7 +64,7 @@ Model anahtarları yalnızca açık sekmenin belleğindedir; hesabın snapshot'�
    Ardından `npm start` çalıştırın. İşletim sistemi ortam değişkenleri varsa `.env.local` değerlerinden önce gelir. `service_role` veya başka bir gizli sunucu anahtarını bu değişkenlere koymayın. Anahtarları kaynak koda eklemeyin.
 5. Sayfayı yenileyip hesap oluşturun veya giriş yapın. İlk girişte bu tarayıcıdaki mevcut Office kaydı hesabın workspace'ine aktarılır; başka cihazda aynı hesapla girince bulut snapshot'ı yüklenir.
 
-Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve çakışmada yerel taslağı kullanıcıya özel kurtarma kaydında korur. “İki sürümü de koruyarak eşitle” eylemi uzaktaki veriyi korur, farklı yerel değişiklikleri yeni kurtarılan çalışma alanına kopyalar. Model sağlayıcı anahtarları eşitlenmez; açık sekmede yeniden tanımlanır. Bu aşama hesap başına özel bir workspace sağlar; ekip daveti ve birden fazla kullanıcının aynı workspace'e katılması sonraki adımdır.
+Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve çakışmada yerel taslağı kullanıcıya özel kurtarma kaydında korur. “İki sürümü de koruyarak eşitle” eylemi uzaktaki veriyi korur, farklı yerel değişiklikleri yeni kurtarılan çalışma alanına kopyalar. Model sağlayıcı anahtarları eşitlenmez; açık sekmede yeniden tanımlanır. Workspace menüsündeki **Invite teammate** daveti belirli bir e-posta adresine bağlar; davet yedi gün geçerlidir, tek sefer kabul edilir ve katılan kullanıcı yalnızca üye olduğu alanı görebilir. Sahip `admin` veya `member`, yöneticiler yalnızca `member` davet edebilir. Davet alıcısının aynı e-posta ile hesap açıp e-postasını doğrulaması gerekir.
 
 Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu adapter içinde tutulur. Workspace verisi PostgreSQL `jsonb` snapshot'ında saklanır. Hetzner'a geçerken aynı tabloyu PostgreSQL üzerinde taşıyıp adapter'ı oturum doğrulayan kendi API'nize yönlendirebiliriz. Geliştirme sunucusu yalnızca localhost üzerinde dinler; canlı runtime Vercel API işlevlerinde çalışır.
 
@@ -79,7 +79,7 @@ Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu
 
 ## Henüz uygulanmayan ürün kapsamı
 
-Ekip üyeliği/davetleri, macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, onaysız otomasyon, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
+macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, onaysız otomasyon, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. Ekip üyeliği kodu ve migration dosyası hazırdır; canlı davet akışının açılması için `20261105194202_workspace_memberships.sql` migration'ı hedef Supabase projesine uygulanmalıdır. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
 
 Plan onayı gerçek hedefleri başlatır. Çıktılar tamamlanan görevlerden listelenir ve indirilebilir. Kullanım başarılı sağlayıcı yanıtlarındaki token sayılarını gösterir; başarısız isteklerin sağlayıcıda maliyeti olabilir. USD sınırları kaydedilir; kesin maliyet doğrulanamadığı için herhangi bir parasal sınır varken model istekleri hem istemcide hem sunucuda engellenir. Sınırsız kullanım için bütçe alanlarını boş bırakın.
 
