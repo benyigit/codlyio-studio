@@ -30,10 +30,13 @@ Codlyio Studio, yapay zekâ çalışanlarını tek bir çalışma alanında orga
 
 `/api/health`, `/api/routes` ve `/api/chat` Vercel işlevleri olarak yayınlanır. Model ve rota istekleri Supabase oturumunu sunucuda doğrular, çalışma alanının kullanıcıya ait olduğunu kontrol eder. Bulutta resmi OpenAI, Anthropic, Gemini ve OpenRouter uç noktaları kullanılabilir. Yerel Ollama/LM Studio ve özel uç noktalar `npm start` ile kullanılabilir.
 
+`/api/audit`, Development sayfasındaki site QA denetimini sağlar. Oturum ve çalışma alanı üyeliği doğrulanır; yalnızca standart porttaki herkese açık HTTPS hostname'leri alınır. DNS yanıtları özel/yerel IP'lere karşı kontrol edilir ve istek doğrulanan genel IP'ye sabitlenir; her yönlendirme yeniden doğrulanır. İstek 12 saniyede ve gövde 1.5 MB'ta kesilir. Bu, alınan HTML'nin teknik kontrolüdür; tarayıcı etkileşim testi, giriş arkasındaki sayfalar ve ödeme akışı doğrulaması değildir.
+
 Model anahtarları yalnızca açık sekmenin belleğindedir; hesabın snapshot'ına, localStorage veya sunucu diskine kaydedilmez. Her model isteğinde HTTPS üzerinden runtime'a ve seçilen sağlayıcıya iletilir. Sayfa yenilenince model anahtarlarının tekrar girilmesi gerekir. Bu tercih Vercel süreçleri arasında güvensiz ortak anahtar belleği kullanımını önler.
 
 ## Bu dilimde çalışanlar
 
+- Development sayfasında oturum doğrulamalı canlı site QA denetimi: HTTPS yanıt kodu, title, meta description, H1, viewport, dil ve görsel alt metni kontrolleri; her bulguda kaynak URL ve alım zamanı bulunur, JSON raporu indirilebilir
 - Three.js tabanlı 3D Office, çalışanların masa/kafe/toplantı alanlarına hareketi ve gerçek görev durumları
 - Manager modelinden JSON iş planı alma ve çalışanlara atama
 - Workspace onboarding profili, marka beyni, hedef pazar ve dil tercihlerini planlama, görev, DM ve toplantı model çağrılarına bağlama

@@ -183,6 +183,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         useConnections: false,
         executingExternalAction: false,
         modelUsage: Array.isArray(saved.modelUsage) ? saved.modelUsage : [],
+        siteAudit: saved.siteAudit && typeof saved.siteAudit === "object" ? saved.siteAudit : null,
+        siteAuditBusy: false,
+        siteAuditError: "",
         apiOnline: false,
         serverRoutes: {},
         busyManager: false,
@@ -198,7 +201,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         taskTab: "Goals", taskFilter: "All", settingsTab: "General", integrationCategory: "Popular",
         integrationSearch: "", calendarDate: new Date(), calendarMode: "Month", showNames: false,
         reduceMotion: false, mapScale: 1.1, mapRotate: 0, emergency: false,
-        apiOnline: false, serverRoutes: {}, busyManager: false, runningGoalId: "", officeActivity: null
+        apiOnline: false, serverRoutes: {}, busyManager: false, runningGoalId: "", officeActivity: null, siteAudit: null, siteAuditBusy: false, siteAuditError: ""
       };
     }
   }
@@ -307,7 +310,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     }
   });
   function workInFlight() {
-    return Boolean(state.executingExternalAction || state.busyManager || state.runningGoalId || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
+    return Boolean(state.executingExternalAction || state.busyManager || state.runningGoalId || state.siteAuditBusy || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
   }
   function canChangeWorkspace() {
     if (!workInFlight() && !state.recovering) return true;
@@ -434,7 +437,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       settings: state.settings,
       workspaceProfile: state.workspaceProfile,
       emergency: state.emergency,
-      modelUsage: state.modelUsage || []
+      modelUsage: state.modelUsage || [],
+      siteAudit: state.siteAudit || null
     };
   }
 
@@ -567,9 +571,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   function applySnapshot(snapshot) {
     const restored = loadSaved(snapshot);
-    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId", "emergency", "modelUsage", "externalActions"].forEach(function (key) {
+    ["employees", "goals", "tasks", "workflows", "activity", "meetings", "directMessages", "settings", "workspaceProfile", "workspaces", "activeWorkspaceId", "emergency", "modelUsage", "siteAudit", "externalActions"].forEach(function (key) {
       state[key] = restored[key];
     });
+    state.siteAuditBusy = false;
+    state.siteAuditError = "";
   }
 
   function showAuthScreen(message, isError) {
@@ -794,6 +800,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char];
     });
+  }
+
+  function safeAuditHref(value) {
+    try { const url = new URL(String(value)); return url.protocol === "https:" ? esc(url.toString()) : ""; }
+    catch { return ""; }
   }
 
   function employee(id) {
@@ -1156,7 +1167,44 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   function renderDevelopment() {
-    return '<div class="page">' + pageHeader("Development", "Code, repositories, tests and deployments across your projects. Commands stay in local isolated sandboxes when a runtime is connected.") + '<div class="callout">Demo mode: repository access and code execution are not connected. No commands run from this interface.</div><div class="card-grid"><article class="card"><p class="eyebrow">GITHUB</p><h3>Not connected</h3><p>Connect a fine-grained token limited to the repositories the team may use.</p><div class="field"><label>GitHub token</label><input type="password" placeholder="Token stays in this tab" disabled></div><button class="button" disabled>Connect GitHub</button></article><article class="card"><p class="eyebrow">CODE SANDBOX</p><h3>Not connected</h3><p>When enabled, tests and builds should run in short-lived isolated containers.</p></article><article class="card"><p class="eyebrow">DEPLOYMENTS</p><h3>No provider connected</h3><p>Production deployments should wait for an explicit approval.</p></article></div><div class="card-grid" style="margin-top:13px"><article class="card"><p class="eyebrow">DEPLOYMENTS</p><p>No deployments yet.</p></article><article class="card"><p class="eyebrow">TEST RUNS</p><p>No test runs yet.</p></article><article class="card"><p class="eyebrow">REPOSITORIES</p><p>No repositories linked yet.</p></article></div></div>';
+    const report = state.siteAudit;
+    const findingRows = report ? report.findings.map(finding => { const href = safeAuditHref(finding.sourceUrl); return '<article class="audit-finding audit-finding--' + esc(finding.severity) + '"><span class="audit-severity">' + esc(finding.severity) + '</span><div><strong>' + esc(finding.title) + '</strong><p>' + esc(finding.evidence) + '</p>' + (href ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + ui("Kaynağı aç", "Open source") + ' ↗</a>' : '') + '</div></article>'; }).join("") : '';
+    const reportHref = report ? safeAuditHref(report.url) : '';
+    const result = report ? '<section class="card audit-report" aria-live="polite"><div class="audit-report-head"><div><p class="eyebrow">' + ui("DOĞRULANABİLİR BULGULAR", "VERIFIABLE FINDINGS") + '</p><h2>' + esc(report.title || report.url) + '</h2><p class="field-help">' + (reportHref ? '<a href="' + reportHref + '" target="_blank" rel="noopener noreferrer">' : '') + esc(report.url) + (reportHref ? ' ↗</a>' : '') + ' · HTTP ' + esc(report.status) + ' · ' + esc(new Date(report.observedAt).toLocaleString(studioLocale())) + '</p></div><button class="button small" data-action="download-audit">' + ui("JSON indir", "Export JSON") + '</button></div><p class="audit-method">' + ui("Yöntem: doğrudan HTTPS HTML denetimi. Sonuçlar yalnızca sunucunun aldığı sayfa yanıtını kapsar; kullanıcı deneyimi, JavaScript ile yüklenen içerik veya satış akışı otomatik doğrulanmaz.", "Method: direct HTTPS HTML inspection. Findings cover only the page response received by the server; user experience, JavaScript-loaded content and checkout flows are not automatically verified.") + '</p><div class="audit-findings">' + findingRows + '</div></section>' : '';
+    return '<div class="page development-page">' + pageHeader("Development", ui("Canlı siteyi ölç, kanıtları kaynak URL ile incele. Kod çalıştırma ve dağıtım araçları izole yürütme ortamı hazır olduğunda açılacak.", "Inspect a live website with evidence and source URLs. Code execution and deployment tools will be enabled when an isolated runtime is ready.")) + '<div class="development-grid"><section class="card audit-card"><p class="eyebrow">' + ui("SİTE QA DENETİMİ", "WEBSITE QA AUDIT") + '</p><h2>' + ui("Bir siteyi ölçülebilir kontrollerle incele", "Inspect a site with measurable checks") + '</h2><p class="field-help">' + ui("Başlık, açıklama, ana başlık, mobil görünüm, belge dili ve görsel alt metinlerini sunucunun aldığı HTML üzerinden denetler.", "Checks title, description, main heading, mobile viewport, document language and image alternative text in the HTML received by the server.") + '</p><form id="site-audit-form" class="audit-form" aria-busy="' + String(state.siteAuditBusy) + '"><label class="field"><span>' + ui("Web sitesi", "Website") + '</span><input name="url" type="url" inputmode="url" autocomplete="url" placeholder="https://longhornprint.com" value="' + esc(report?.url || state.workspaceProfile?.website || '') + '" required maxlength="2048"></label><button class="button primary" type="submit" ' + (state.siteAuditBusy ? 'disabled' : '') + '>' + (state.siteAuditBusy ? ui("Denetleniyor…", "Inspecting…") : ui("Siteyi denetle", "Run audit")) + '</button><p class="field-help">' + ui("Sadece herkese açık HTTPS adresleri. Giriş gerektiren sayfalar taranmaz.", "Public HTTPS pages only. Pages behind a sign-in are not scanned.") + '</p><p class="audit-submit-status ' + (state.siteAuditError ? 'error' : '') + '" role="' + (state.siteAuditError ? 'alert' : 'status') + '" aria-live="polite">' + (state.siteAuditError ? esc(state.siteAuditError) : state.siteAuditBusy ? ui("Sayfanın herkese açık yanıtı alınıyor…", "Fetching the public page response…") : '') + '</p></form></section><aside class="card development-status"><p class="eyebrow">' + ui("GÜVENLİ ÇALIŞMA ALANI", "SAFE EXECUTION") + '</p><h3>' + ui("Kod çalıştırma ve dağıtım", "Code execution & deployment") + '</h3><p>' + ui("GitHub depo erişimi ve test çalıştırma, izole kısa ömürlü sandbox servisi kurulana kadar kapalı kalır. Bu arayüz rastgele kodu sunucuda çalıştırmaz.", "Repository access and test execution stay disabled until an isolated, short-lived sandbox is available. This interface does not run arbitrary code on the web server.") + '</p><span class="status-badge">' + ui("Henüz bağlı değil", "Not connected") + '</span></aside></div>' + result + '</div>';
+  }
+
+  async function runSiteAudit(form) {
+    if (!cloudUser || !workspaceStore) { toast(ui("Site denetimi için önce hesabına giriş yap.", "Sign in before running a site audit.")); return; }
+    const ownerAtStart = cloudUser.id;
+    const workspaceAtStart = state.activeWorkspaceId;
+    const isCurrent = () => cloudUser?.id === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
+    const data = new FormData(form);
+    const url = String(data.get("url") || "").trim();
+    if (!url) return;
+    state.siteAuditBusy = true; state.siteAuditError = ""; render();
+    try {
+      const result = await apiRequest("/api/audit", { url });
+      if (!isCurrent()) return;
+      state.siteAudit = result.report; persist(); toast(ui("Site denetimi tamamlandı.", "Website audit complete."));
+    } catch (error) {
+      if (isCurrent()) {
+        const tr = {
+          "Sign in before running a website audit.": "Site denetimi için önce hesabına giriş yap.",
+          "Enter a valid website URL.": "Geçerli bir web sitesi adresi gir.",
+          "Only public HTTPS websites on the standard port can be audited.": "Yalnızca herkese açık, standart port kullanan HTTPS siteleri denetlenebilir.",
+          "Enter a public website hostname.": "Herkese açık bir web sitesi alan adı gir.",
+          "This website resolves to an address that cannot be audited safely.": "Bu sitenin DNS adresi güvenli denetim için uygun değil.",
+          "The website redirected too many times.": "Site çok fazla yönlendirme yaptı.",
+          "The URL did not return an HTML page.": "Bu adres bir HTML sayfası döndürmedi.",
+          "The website page is too large to inspect safely.": "Web sayfası güvenli inceleme sınırından daha büyük.",
+          "The website took too long to respond.": "Site yanıt vermek için fazla uzun sürdü.",
+          "The website inspection reached its time limit.": "Site denetimi zaman sınırına ulaştı."
+        };
+        state.siteAuditError = studioLocale() === "tr-TR" ? (tr[error.message] || ui("Site denetimi başarısız oldu.", "The site audit failed.")) : (error.message || "The site audit failed.");
+      }
+    }
+    finally { if (isCurrent()) { state.siteAuditBusy = false; render(); } }
   }
 
   function renderArtifacts() { return renderOutputLibrary(false); }
@@ -2336,6 +2384,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         const task = state.tasks.find(item => item.id === action.dataset.task);
         if (task?.output) { const url = URL.createObjectURL(new Blob([task.title + "\n\n" + task.output], {type:"text/plain;charset=utf-8"})); const link = document.createElement("a"); link.href = url; link.download = "codlyio-" + task.id + ".txt"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
       }
+      else if (name === "download-audit" && state.siteAudit) { const url = URL.createObjectURL(new Blob([JSON.stringify(state.siteAudit, null, 2)], { type: "application/json;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = "codlyio-site-audit.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
       else if (name === "view-task") { viewTask(action.dataset.task); return; }
       else if (name === "save-instructions") {
         const person = employee(action.dataset.employee);
@@ -2604,6 +2653,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       event.preventDefault();
       const input = document.getElementById("manager-input");
       submitGoal(input ? input.value : "");
+    } else if (event.target.id === "site-audit-form") {
+      event.preventDefault();
+      runSiteAudit(event.target);
     } else if (event.target.id === "workflow-form") {
       event.preventDefault();
       const data = new FormData(event.target);
