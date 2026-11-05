@@ -850,7 +850,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     menu.innerHTML = '<div class="workspace-menu-title">Workspaces</div>' + workspaces.map(function (workspace) {
       const active = workspace.id === state.activeWorkspaceId;
       return '<button class="workspace-menu-item' + (active ? ' active' : '') + '" type="button" role="menuitemradio" aria-checked="' + active + '" data-workspace-id="' + esc(workspace.id) + '"><span class="workspace-menu-mark" aria-hidden="true">' + esc(String(workspace.name || "W").trim().charAt(0).toUpperCase()) + '</span><span class="workspace-menu-name">' + esc(workspace.name) + '</span><span class="workspace-menu-check" aria-hidden="true">' + (active ? '✓' : '') + '</span></button>';
-    }).join("") + '<div class="workspace-menu-separator"></div>' + (canInvite ? '<button class="workspace-menu-create" type="button" data-action="invite-workspace"><span aria-hidden="true">＋</span><span>Invite teammate</span></button>' : '') + '<button class="workspace-menu-create" type="button" data-action="create-workspace"><span aria-hidden="true">＋</span><span>Create workspace</span></button>';
+    }).join("") + '<div class="workspace-menu-separator"></div>' + (canInvite ? '<button class="workspace-menu-create" type="button" data-action="manage-workspace"><span aria-hidden="true">♙</span><span>' + ui("Ekibi yönet", "Manage team") + '</span></button><button class="workspace-menu-create" type="button" data-action="invite-workspace"><span aria-hidden="true">＋</span><span>' + ui("Ekip üyesi davet et", "Invite teammate") + '</span></button>' : '') + '<button class="workspace-menu-create" type="button" data-action="create-workspace"><span aria-hidden="true">＋</span><span>' + ui("Çalışma alanı oluştur", "Create workspace") + '</span></button>';
     menu.classList.toggle("hidden", !state.workspaceMenuOpen);
     if (switchButton) switchButton.setAttribute("aria-expanded", String(state.workspaceMenuOpen));
   }
@@ -907,6 +907,50 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const roleOptions = workspace.role === "owner" ? '<option value="member">Member</option><option value="admin">Admin</option>' : '<option value="member">Member</option>';
     const body = '<p class="page-subtitle">Invite someone to <strong>' + esc(workspace.name) + '</strong>. They must sign in with the invited email address.</p><form id="workspace-invite-form"><label class="auth-field"><span>Email</span><input name="email" type="email" autocomplete="email" maxlength="320" required placeholder="teammate@example.com"></label><label class="auth-field"><span>Role</span><select name="role">' + roleOptions + '</select></label><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Create invite link</button></div></form>';
     showModal("Invite a teammate", body, "", "workspace-create-modal");
+  }
+
+  async function openWorkspaceManagement() {
+    const workspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    if (!workspace || !cloudUser || !["owner", "admin"].includes(workspace.role)) return;
+    try {
+      const [members, invites] = await Promise.all([
+        workspaceStore.listWorkspaceMembers(workspace.id),
+        workspaceStore.listWorkspaceInvites(workspace.id)
+      ]);
+      const memberRows = (members || []).map(member => {
+        const canRemove = member.member_role !== "owner" && (workspace.role === "owner" || member.member_role === "member");
+        const roleLabel = member.member_role === "owner" ? ui("Sahip", "Owner") : member.member_role === "admin" ? ui("Yönetici", "Admin") : ui("Üye", "Member");
+        return '<div class="workspace-member-row"><div><strong>' + esc(member.email || member.user_id) + '</strong><span>' + roleLabel + ' · ' + esc(new Date(member.joined_at).toLocaleDateString(studioLocale())) + '</span></div>' + (canRemove ? '<button class="button small" type="button" data-action="confirm-remove-workspace-member" data-user-id="' + esc(member.user_id) + '" data-user-email="' + esc(member.email || member.user_id) + '">' + ui("Çıkar", "Remove") + '</button>' : '') + '</div>';
+      }).join("");
+      const inviteRows = (invites || []).map(invite => {
+        const canRevoke = workspace.role === "owner" || invite.invite_role === "member";
+        return '<div class="workspace-member-row"><div><strong>' + esc(invite.email) + '</strong><span>' + ui("Davet bekliyor", "Invitation pending") + ' · ' + ui("Son tarih", "Expires") + ' ' + esc(new Date(invite.expires_at).toLocaleDateString(studioLocale())) + '</span></div>' + (canRevoke ? '<button class="button small" type="button" data-action="revoke-workspace-invite" data-invite-id="' + esc(invite.invite_id) + '" data-invite-email="' + esc(invite.email) + '">' + ui("İptal et", "Revoke") + '</button>' : '') + '</div>';
+      }).join("");
+      const body = '<p class="page-subtitle">' + ui("Bu çalışma alanındaki üyeleri ve bekleyen davetleri yönet.", "Manage members and pending invitations for this workspace.") + '</p><section class="workspace-manage-section"><h3>' + ui("Üyeler", "Members") + '</h3>' + (memberRows || '<p class="muted">' + ui("Üye yok.", "No members.") + '</p>') + '</section><section class="workspace-manage-section"><h3>' + ui("Bekleyen davetler", "Pending invitations") + '</h3>' + (inviteRows || '<p class="muted">' + ui("Bekleyen davet yok.", "No pending invitations.") + '</p>') + '</section><div class="modal-actions"><button class="button" type="button" data-action="close-modal">' + ui("Kapat", "Close") + '</button><button class="button primary" type="button" data-action="invite-workspace-from-manage">' + ui("Üye davet et", "Invite teammate") + '</button></div>';
+      showModal(ui("Ekibi yönet", "Manage team"), body, "", "workspace-create-modal");
+    } catch (error) { toast(error.message || ui("Üyelik bilgileri yüklenemedi.", "Could not load membership details.")); }
+  }
+
+  function confirmWorkspaceMemberRemoval(userId, email) {
+    showModal(ui("Üye çalışma alanından çıkarılsın mı?", "Remove this member?"), '<p class="page-subtitle">' + ui("Bu kullanıcının çalışma alanına erişimi hemen kaldırılacak:", "This person will immediately lose access to:") + ' <strong>' + esc(email) + '</strong></p><div class="modal-actions"><button class="button" type="button" data-action="close-modal">' + ui("İptal", "Cancel") + '</button><button class="button danger" type="button" data-action="remove-workspace-member" data-user-id="' + esc(userId) + '">' + ui("Üyeyi çıkar", "Remove member") + '</button></div>');
+  }
+
+  function confirmWorkspaceInviteRevocation(inviteId, email) {
+    showModal(ui("Davet iptal edilsin mi?", "Revoke this invitation?"), '<p class="page-subtitle">' + ui("Bu bağlantıyla çalışma alanına katılım engellenecek:", "This link will no longer let the person join:") + ' <strong>' + esc(email) + '</strong></p><div class="modal-actions"><button class="button" type="button" data-action="close-modal">' + ui("Geri", "Back") + '</button><button class="button danger" type="button" data-action="confirm-revoke-workspace-invite" data-invite-id="' + esc(inviteId) + '">' + ui("Davet iptal et", "Revoke invite") + '</button></div>');
+  }
+
+  async function removeWorkspaceMember(userId) {
+    const workspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    if (!workspace || !workspaceStore) return;
+    await workspaceStore.removeWorkspaceMember(workspace.id, userId);
+    toast(ui("Üyenin erişimi kaldırıldı.", "Member access was removed."));
+    await openWorkspaceManagement();
+  }
+
+  async function revokeWorkspaceInvite(inviteId) {
+    await workspaceStore.revokeWorkspaceInvite(inviteId);
+    toast(ui("Davet iptal edildi.", "Invitation revoked."));
+    await openWorkspaceManagement();
   }
 
   async function createWorkspaceInvite(form) {
@@ -2252,6 +2296,16 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         renderWorkspaceMenu();
         openWorkspaceInvite();
       }
+      else if (name === "manage-workspace") {
+        state.workspaceMenuOpen = false;
+        renderWorkspaceMenu();
+        openWorkspaceManagement();
+      }
+      else if (name === "invite-workspace-from-manage") { closeModal(); openWorkspaceInvite(); }
+      else if (name === "confirm-remove-workspace-member") confirmWorkspaceMemberRemoval(action.dataset.userId, action.dataset.userEmail || "");
+      else if (name === "remove-workspace-member") { closeModal(); removeWorkspaceMember(action.dataset.userId).catch(error => toast(error.message || ui("Üye çıkarılamadı.", "Could not remove the member."))); }
+      else if (name === "revoke-workspace-invite") confirmWorkspaceInviteRevocation(action.dataset.inviteId, action.dataset.inviteEmail || "");
+      else if (name === "confirm-revoke-workspace-invite") { closeModal(); revokeWorkspaceInvite(action.dataset.inviteId).catch(error => toast(error.message || ui("Davet iptal edilemedi.", "Could not revoke the invitation."))); }
       else if (name === "copy-workspace-invite") {
         const input = document.getElementById("workspace-invite-link");
         if (input) {

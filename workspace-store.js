@@ -207,6 +207,15 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     async revokeWorkspaceInvite(inviteId) {
       return unwrap(client.rpc("revoke_workspace_invite", { target_invite_id: inviteId }));
     },
+    async listWorkspaceMembers(workspaceId) {
+      return unwrap(client.rpc("list_workspace_members", { target_workspace_id: workspaceId }));
+    },
+    async listWorkspaceInvites(workspaceId) {
+      return unwrap(client.rpc("list_workspace_invites", { target_workspace_id: workspaceId }));
+    },
+    async removeWorkspaceMember(workspaceId, userId) {
+      return unwrap(client.rpc("remove_workspace_member", { target_workspace_id: workspaceId, target_user_id: userId }));
+    },
     async claimWorkspaceRun(workspaceId, runId, state, leaseToken) {
       return unwrap(client.rpc("claim_workspace_run", { target_workspace_id: workspaceId, target_run_id: runId, initial_state: state, supplied_lease_token: leaseToken }));
     },

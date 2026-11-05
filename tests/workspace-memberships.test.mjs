@@ -7,6 +7,7 @@ import {readFile} from 'node:fs/promises';
 const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
 const migration=()=>readFile(new URL('../supabase/migrations/20261105194202_workspace_memberships.sql',import.meta.url),'utf8');
 const runLedger=()=>readFile(new URL('../supabase/migrations/20261105194310_workspace_run_ledger.sql',import.meta.url),'utf8');
+const memberManagement=()=>readFile(new URL('../supabase/migrations/20261105194330_workspace_member_management.sql',import.meta.url),'utf8');
 
 test('workspace migration preserves per-account data and isolates legacy ID collisions',async()=>{
  const db=new PGlite();
@@ -81,10 +82,20 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
    alter table public.external_actions enable row level security; grant select,insert,update on public.external_actions to authenticated;`);
   await db.exec(await migration());
   await db.exec(await runLedger());
+  await db.exec(await memberManagement());
   const workspace=(await db.query("select id from public.workspaces where owner_user_id=$1",[A])).rows[0].id;
   await db.query('insert into public.workspace_members(workspace_id,user_id,role) values($1,$2,$3)',[workspace,B,'member']);
   const tokenA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tokenB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',outsider='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   await db.exec(`set role authenticated; set request.jwt.claim.sub='${A}';`);
+  assert.equal((await db.query('select * from public.list_workspace_members($1)',[workspace])).rows.length,2);
+  assert.equal((await db.query('select * from public.list_workspace_invites($1)',[workspace])).rows.length,0);
+  await db.exec("set request.jwt.claim.sub='';");
+  await assert.rejects(db.query('select public.remove_workspace_member($1,$2)',[workspace,B]),/Authentication required/i);
+  await db.exec(`set request.jwt.claim.sub='${A}';`);
+  const inviteHash='d'.repeat(64);
+  await db.query('select * from public.create_workspace_invite($1,$2,$3,$4)',[workspace,'new@example.test','member',inviteHash]);
+  assert.equal((await db.query('select * from public.list_workspace_invites($1)',[workspace])).rows.length,1);
+  await assert.rejects(db.query('select * from public.create_workspace_invite($1,$2,$3,$4)',[workspace,'member@example.test','member','f'.repeat(64)]),/already a workspace member/i);
   const claimed=await db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',{id:'goal-1',status:'Running',tasks:[]},tokenA]);
   assert.equal(claimed.rows[0].claimed,true);
   const renewed=await db.query('select public.renew_workspace_run_lease($1,$2,$3)',[workspace,'goal-1',tokenA]);
@@ -97,15 +108,27 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
   assert.deepEqual(duplicate.rows[0].run_state,state);
   await db.exec(`set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';`);
   await assert.rejects(db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',{id:'goal-1',status:'Running',tasks:[]},outsider]),/Workspace membership required/i);
-  await db.exec(`reset role; update public.workspace_members set role='member' where workspace_id='${workspace}' and user_id='${B}'; set role authenticated; set request.jwt.claim.sub='${B}';`);
+  await db.exec(`reset role; update public.workspace_members set role='admin' where workspace_id='${workspace}' and user_id='${B}'; insert into public.workspace_members(workspace_id,user_id,role) values('${workspace}','33333333-3333-4333-8333-333333333333','member'); set role authenticated; set request.jwt.claim.sub='${B}';`);
   assert.equal((await db.query('select * from public.workspace_run_events where workspace_id=$1',[workspace])).rows.length,2);
   await assert.rejects(db.query('select lease_token from public.workspace_runs where workspace_id=$1',[workspace]),/permission denied/i);
+  assert.equal((await db.query('select * from public.list_workspace_members($1)',[workspace])).rows.length,3);
+  await assert.rejects(db.query('select * from public.create_workspace_invite($1,$2,$3,$4)',[workspace,'admininvite@example.test','admin','e'.repeat(64)]),/only the owner/i);
+  assert.equal((await db.query('select public.remove_workspace_member($1,$2)',[workspace,'33333333-3333-4333-8333-333333333333'])).rows[0].remove_workspace_member,true);
+  await assert.rejects(db.query('select public.remove_workspace_member($1,$2)',[workspace,A]),/owner cannot be removed/i);
   await db.exec(`set request.jwt.claim.sub='${A}';`);
   assert.equal((await db.query('select public.release_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',tokenA,'release-1'])).rows[0].release_workspace_run,true);
+  await assert.rejects(db.query('select * from public.remove_workspace_member($1,$2)',[workspace,A]),/owner cannot be removed/i);
+  await db.exec(`reset role; update public.workspace_invites set expires_at=now()-interval '1 day' where workspace_id='${workspace}' and email='new@example.test'; set role authenticated; set request.jwt.claim.sub='${A}';`);
+  assert.equal((await db.query('select * from public.list_workspace_invites($1)',[workspace])).rows.length,0);
+  await db.query('select * from public.create_workspace_invite($1,$2,$3,$4)',[workspace,'new@example.test','member','e'.repeat(64)]);
+  assert.equal((await db.query('select * from public.list_workspace_invites($1)',[workspace])).rows.length,1);
   await db.exec(`set request.jwt.claim.sub='${B}';`);
   const resumed=await db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',state,tokenB]);
   assert.equal(resumed.rows[0].claimed,true);
   await assert.rejects(db.query('select * from public.checkpoint_workspace_run($1,$2,$3,$4,$5,$6,$7)',[workspace,'goal-1',tokenA,'event-old','task.started',{},state]),/lease expired or belongs/i);
+  await db.exec(`set request.jwt.claim.sub='${A}';`);
+  assert.equal((await db.query('select public.remove_workspace_member($1,$2)',[workspace,B])).rows[0].remove_workspace_member,true);
+  assert.equal((await db.query('select * from public.workspace_members where workspace_id=$1 and user_id=$2',[workspace,B])).rows.length,0);
   await db.exec(`set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';`);
   await assert.rejects(db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',state,'dddddddd-dddd-4ddd-8ddd-dddddddddddd']),/Workspace membership required/i);
  } finally { await db.close(); }

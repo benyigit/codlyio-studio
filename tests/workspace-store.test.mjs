@@ -15,7 +15,8 @@ test('run lease methods use authenticated Supabase RPCs and preserve idempotency
  await client.checkpointWorkspaceRun('workspace-a','goal-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','event-a','task.started',{taskId:'t1'},{status:'Running'});
  await client.renewWorkspaceRunLease('workspace-a','goal-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
  await client.releaseWorkspaceRun('workspace-a','goal-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','event-release');
- assert.deepEqual(calls.map(call=>call.name),['claim_workspace_run','checkpoint_workspace_run','renew_workspace_run_lease','release_workspace_run']);
+ await client.listWorkspaceMembers('workspace-a');await client.listWorkspaceInvites('workspace-a');await client.removeWorkspaceMember('workspace-a','member-id');
+ assert.deepEqual(calls.map(call=>call.name),['claim_workspace_run','checkpoint_workspace_run','renew_workspace_run_lease','release_workspace_run','list_workspace_members','list_workspace_invites','remove_workspace_member']);
  assert.equal(calls[1].args.event_key_value,'event-a');assert.equal(calls[1].args.supplied_lease_token,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 });
 test('newer durable run state restores after reload without replacing a newer workspace snapshot',()=>{

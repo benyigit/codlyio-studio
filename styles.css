@@ -513,6 +513,14 @@ tr[data-employee]:hover td { background: #1a1a1a; }
 .workspace-create-modal .modal-actions .button.primary { border-color: #f0f0ec; background: #f0f0ec; color: #151515; box-shadow: 0 5px 16px #0004; }
 .workspace-create-modal .modal-actions .button.primary:hover { border-color: #fff; background: #fff; transform: translateY(-1px); }
 .workspace-create-modal .modal-actions .button:focus-visible { outline: 2px solid #aaa; outline-offset: 2px; }
+.workspace-manage-section { margin-top: 18px; }
+.workspace-manage-section h3 { margin: 0 0 8px; color: #a5a49e; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+.workspace-member-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 58px; padding: 10px 0; border-top: 1px solid #2b2b2b; }
+.workspace-member-row > div { display: grid; gap: 4px; min-width: 0; }
+.workspace-member-row strong { overflow-wrap: anywhere; color: #e7e6e2; font-size: 12px; font-weight: 600; }
+.workspace-member-row span { color: #96958f; font-size: 10px; }
+.workspace-member-row .button { flex: 0 0 auto; }
+.workspace-manage-section .muted { margin: 0; padding: 10px 0; font-size: 11px; }
 .toast { position: fixed; z-index: 30; right: 22px; bottom: 22px; max-width: 320px; padding: 11px 14px; border: 1px solid #3c3c3c; border-radius: 9px; background: #222; color: #e6e5df; box-shadow: 0 8px 30px #0008; font-size: 11px; animation: toast-in .2s ease; }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
@@ -758,6 +766,10 @@ td, .setting-row, .meeting-participant { border-color: var(--line); color: #4148
 .workspace-create-modal .modal-actions .button.primary { border-color: #252735; background: #252735; color: #fff; box-shadow: 0 5px 16px rgba(31,39,61,.14); }
 .workspace-create-modal .modal-actions .button.primary:hover { border-color: #101116; background: #101116; }
 .workspace-create-modal .modal-actions .button:focus-visible { outline-color: #555d6c; }
+.workspace-manage-section h3 { color: #697184; }
+.workspace-member-row { border-color: var(--line); }
+.workspace-member-row strong { color: #282c3b; }
+.workspace-member-row span { color: #737b8c; }
 .toast { border-color: #e0e4ed; background: #fff; color: #252735; box-shadow: 0 8px 30px rgba(31,39,61,.14); }
 .auth-screen { background: radial-gradient(ellipse at 50% 28%, #eeebff 0, #f7f8fb 48%, #eff2f8 100%); }
 .auth-card, .onboarding-card { width: min(100%, 440px); padding: 34px; border: 1px solid #e4e6ed; border-radius: 20px; background: rgba(255,255,255,.96); box-shadow: 0 24px 80px rgba(34,39,60,.12); }
