@@ -444,19 +444,19 @@ tr[data-employee]:hover td { background: #1a1a1a; }
 .integration-section-head h2 { margin: 0; color: #eceae5; font-size: 14px; font-weight: 600; }
 .integration-section-head span { color: #7c7b77; font-size: 11px; }
 .integration-connected { margin-bottom: 26px; }
-.integration-connected-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.integration-connected-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #2a2a2a; border-radius: 14px; background: #161616; }
+.integration-connected-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.integration-connected-card { display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: "logo copy" "logo action"; align-items: center; column-gap: 12px; row-gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid #2a2a2a; border-radius: 14px; background: #161616; }
+.integration-connected-card > .integration-logo { grid-area: logo; }
 .integration-connected-card.connected { border-color: #2c4a3c; background: linear-gradient(90deg, #17241d, #151715); }
 .integration-connected-card.pending { border-color: #4a3f29; }
 .integration-connected-card.error { border-color: #4f2f2b; }
-.integration-connected-card .button { margin-left: 4px; }
-.integration-connected-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
+.integration-connected-card .button { grid-area: action; justify-self: start; margin: 0; white-space: nowrap; }
+.integration-connected-copy { grid-area: copy; display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .integration-connected-copy strong { overflow: hidden; color: #eceae5; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .integration-connected-copy { gap: 6px; }
-.integration-connected-meta { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-.integration-connected-meta .integration-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.integration-connected-meta > span:last-child { overflow: hidden; color: #85847f; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
-.integration-connected-card .button { flex: 0 0 auto; white-space: nowrap; }
+.integration-connected-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; overflow: visible; }
+.integration-connected-meta .integration-status { flex: 0 0 auto; max-width: 100%; white-space: nowrap; }
+.integration-connected-meta > span:last-child { min-width: 0; overflow: hidden; color: #85847f; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
 .integration-empty { display: flex; align-items: center; gap: 18px; margin-bottom: 26px; padding: 18px 20px; border: 1px dashed #333; border-radius: 14px; background: #141414; }
 .integration-empty-logos { display: flex; flex: 0 0 auto; }
 .integration-empty-logos .integration-logo { margin-left: -8px; box-shadow: 0 0 0 2px #141414; }
