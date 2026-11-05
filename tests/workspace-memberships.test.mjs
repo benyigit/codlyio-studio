@@ -7,6 +7,8 @@ import {readFile} from 'node:fs/promises';
 const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
 const migration=()=>readFile(new URL('../supabase/migrations/20261105194202_workspace_memberships.sql',import.meta.url),'utf8');
 const runLedger=()=>readFile(new URL('../supabase/migrations/20261105194310_workspace_run_ledger.sql',import.meta.url),'utf8');
+const backgroundQueue=()=>readFile(new URL('../supabase/migrations/20261106230000_background_run_queue.sql',import.meta.url),'utf8');
+const backgroundOwnerGuard=()=>readFile(new URL('../supabase/migrations/20261107090000_background_run_owner_guard.sql',import.meta.url),'utf8');
 const memberManagement=()=>readFile(new URL('../supabase/migrations/20261105194330_workspace_member_management.sql',import.meta.url),'utf8');
 const memberRemovalFix=()=>readFile(new URL('../supabase/migrations/20261105222118_reject_nonmember_workspace_removal.sql',import.meta.url),'utf8');
 const secureSnapshotWrites=()=>readFile(new URL('../supabase/migrations/20261105204720_secure_workspace_snapshot_writes.sql',import.meta.url),'utf8');
@@ -14,7 +16,7 @@ const secureSnapshotWrites=()=>readFile(new URL('../supabase/migrations/20261105
 test('workspace snapshot writes enforce membership, role boundaries, secrets, and revision checks',async()=>{
  const db=new PGlite();
  try {
-  await db.exec(`create schema auth; create role anon; create role authenticated; grant usage on schema public,auth to authenticated;
+  await db.exec(`create schema auth; create role anon; create role authenticated; create role service_role bypassrls; grant usage on schema public,auth to authenticated;
    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz); insert into auth.users values('${A}','owner@example.test',now()),('${B}','member@example.test',now());
    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
@@ -106,7 +108,7 @@ test('workspace invitations are email-bound, expiring and create the assigned me
 test('run ledger grants one renewable lease, records idempotent events and enforces membership',async()=>{
  const db=new PGlite();
  try {
-  await db.exec(`create schema auth; create role anon; create role authenticated; grant usage on schema public,auth to authenticated;
+  await db.exec(`create schema auth; create role anon; create role authenticated; create role service_role bypassrls; grant usage on schema public,auth to authenticated;
    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz); insert into auth.users values('${A}','owner@example.test',now()),('${B}','member@example.test',now()),('33333333-3333-4333-8333-333333333333','outsider@example.test',now());
    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
@@ -116,6 +118,8 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
    alter table public.external_actions enable row level security; grant select,insert,update on public.external_actions to authenticated;`);
   await db.exec(await migration());
   await db.exec(await runLedger());
+  await db.exec(await backgroundQueue());
+  await db.exec(await backgroundOwnerGuard());
   await db.exec(await memberManagement());
   const workspace=(await db.query("select id from public.workspaces where owner_user_id=$1",[A])).rows[0].id;
   await db.query('insert into public.workspace_members(workspace_id,user_id,role) values($1,$2,$3)',[workspace,B,'member']);
@@ -142,6 +146,19 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
   assert.ok(new Date(renewed.rows[0].renew_workspace_run_lease).getTime()>Date.now());
   const busy=await db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',{id:'goal-1',status:'Running',tasks:[]},tokenB]);
   assert.equal(busy.rows[0].claimed,false);
+  const initial={id:'goal-bg',title:'Background task',status:'Running',tasks:[{id:'task-bg',status:'Planned'}]};
+  assert.equal((await db.query('select public.enqueue_workspace_background_run($1,$2,$3,$4)',[workspace,'goal-bg',initial,A])).rows[0].enqueue_workspace_background_run,true);
+  await db.exec(`set request.jwt.claim.sub='${B}';`);
+  await assert.rejects(db.query('select public.enqueue_workspace_background_run($1,$2,$3,$4)',[workspace,'goal-bg',{...initial,title:'Hijacked run'},B]),/Only the run creator/i);
+  await db.exec(`set request.jwt.claim.sub='${A}';`);
+  await db.exec('reset role; set role service_role;');
+  const workerJob=(await db.query("select * from public.claim_next_background_run('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')")).rows[0];
+  assert.equal(workerJob.run_id,'goal-bg');
+  const finished={...initial,status:'Done',tasks:[{id:'task-bg',status:'Done',output:'result'}]};
+  assert.equal((await db.query('select public.checkpoint_background_run($1,$2,$3,$4,$5,$6,$7,$8)',[workspace,'goal-bg',workerJob.lease_token,'worker-finished','run.finished',{},finished,A])).rows[0].checkpoint_background_run,true);
+  await db.exec('reset role;');
+  assert.equal((await db.query("select status from public.workspace_background_jobs where run_id='goal-bg'")).rows[0].status,'completed');
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='${A}';`);
   const state={id:'goal-1',status:'Running',tasks:[{id:'task-1',status:'Running'}]};
   await db.query('select * from public.checkpoint_workspace_run($1,$2,$3,$4,$5,$6,$7)',[workspace,'goal-1',tokenA,'event-1','task.started',{taskId:'task-1'},state]);
   const duplicate=await db.query('select * from public.checkpoint_workspace_run($1,$2,$3,$4,$5,$6,$7)',[workspace,'goal-1',tokenA,'event-1','task.started',{taskId:'task-1'}, {id:'goal-1',status:'Done',tasks:[]}]);
@@ -152,7 +169,7 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
   await db.exec('reset role;');
   assert.equal((await db.query('select role from public.workspace_members where workspace_id=$1 and user_id=$2',[workspace,B])).rows[0].role,'member');
   await db.exec(`update public.workspace_members set role='admin' where workspace_id='${workspace}' and user_id='${B}'; insert into public.workspace_members(workspace_id,user_id,role) values('${workspace}','33333333-3333-4333-8333-333333333333','member'); set role authenticated; set request.jwt.claim.sub='${B}';`);
-  assert.equal((await db.query('select * from public.workspace_run_events where workspace_id=$1',[workspace])).rows.length,2);
+  assert.equal((await db.query('select * from public.workspace_run_events where workspace_id=$1',[workspace])).rows.length,4);
   await assert.rejects(db.query('select lease_token from public.workspace_runs where workspace_id=$1',[workspace]),/permission denied/i);
   assert.equal((await db.query('select * from public.list_workspace_members($1)',[workspace])).rows.length,3);
   await assert.rejects(db.query('select * from public.create_workspace_invite($1,$2,$3,$4)',[workspace,'admininvite@example.test','admin','e'.repeat(64)]),/only the owner/i);

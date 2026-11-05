@@ -14,7 +14,7 @@ const PORT = Number(process.env.CODLY_OFFICE_PORT || 4321);
 try {
   const localEnv = await readFile(resolve(ROOT, ".env.local"), "utf8");
   for (const line of localEnv.split(/\r?\n/)) {
-    const match = line.match(/^\s*(CODLY_SUPABASE_URL|CODLY_SUPABASE_PUBLISHABLE_KEY)\s*=\s*(.*?)\s*$/);
+    const match = line.match(/^\s*(CODLY_SUPABASE_URL|CODLY_SUPABASE_PUBLISHABLE_KEY|CODLY_SUPABASE_SECRET_KEY|CODLY_MODEL_KEY_ENCRYPTION_KEY)\s*=\s*(.*?)\s*$/);
     if (!match || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"(.*)"|'(.*)')$/, (_, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
@@ -145,7 +145,7 @@ const server = createServer(async (request, response) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Codly Office is available at http://${HOST}:${PORT}`);
-  console.log("Provider keys stay in tab memory and are sent only with authenticated model requests.");
+  console.log("Cloud provider keys are stored encrypted server-side; local-runtime keys stay in tab memory.");
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

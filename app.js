@@ -188,6 +188,8 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         siteAuditBusy: false,
         siteAuditError: "",
         apiOnline: false,
+        modelRouteVaultReady: false,
+        backgroundRuns: false,
         serverRoutes: {},
         busyManager: false,
         runningGoalId: "",
@@ -202,7 +204,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         taskTab: "Goals", taskFilter: "All", settingsTab: "General", integrationCategory: "Popular",
         integrationSearch: "", calendarDate: new Date(), calendarMode: "Month", showNames: false,
         reduceMotion: false, mapScale: 1.1, mapRotate: 0, emergency: false,
-        apiOnline: false, serverRoutes: {}, busyManager: false, runningGoalId: "", officeActivity: null, siteAudit: null, siteAuditBusy: false, siteAuditError: ""
+        apiOnline: false, modelRouteVaultReady: false, backgroundRuns: false, serverRoutes: {}, busyManager: false, runningGoalId: "", officeActivity: null, siteAudit: null, siteAuditBusy: false, siteAuditError: ""
       };
     }
   }
@@ -290,6 +292,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   let activeRunLease = null;
   let runLeaseTimer = null;
   let runLedgerAvailable = true;
+  let backgroundPollTimer = null;
   const initialSearch = new URLSearchParams(window.location.search);
   let returnedFromConnection = initialSearch.get("connections") === "updated";
   const inviteTokenFromUrl = initialSearch.get("invite");
@@ -311,7 +314,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     }
   });
   function workInFlight() {
-    return Boolean(state.executingExternalAction || state.busyManager || state.runningGoalId || state.siteAuditBusy || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
+    return Boolean(state.executingExternalAction || state.busyManager || state.runningGoalId || state.goals.some(goal => goal.executionMode === "background" && goal.status === "Running") || state.siteAuditBusy || state.officeActivity?.type === "meeting" || Object.values(state.dmPending || {}).some(Boolean));
   }
   function canChangeWorkspace() {
     if (!workInFlight() && !state.recovering) return true;
@@ -788,16 +791,40 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       const data = await apiRequest("/api/routes");
       if (!isCurrent()) return;
       state.runtimeMode = health.mode;
+      state.modelRouteVaultReady = health.mode === "local" || Boolean(health.modelRouteVaultReady);
+      state.backgroundRuns = Boolean(health.backgroundRuns);
       state.apiOnline = true;
       state.serverRoutes = {};
       (data.routes || []).forEach(function (route) { state.serverRoutes[route.employeeId] = route; });
       if (cloudUser) refreshExternalActions();
+      if (state.backgroundRuns && !backgroundPollTimer) backgroundPollTimer = setInterval(syncBackgroundRuns, 5000);
+      if (!state.backgroundRuns && backgroundPollTimer) { clearInterval(backgroundPollTimer); backgroundPollTimer = null; }
     } catch (error) {
       if (!isCurrent()) return;
       state.apiOnline = false;
+      state.modelRouteVaultReady = false;
+      state.backgroundRuns = false;
       state.serverRoutes = {};
     }
     render();
+  }
+
+  async function syncBackgroundRuns() {
+    if (!cloudUser || !state.backgroundRuns || !workspaceStore) return;
+    const goals = state.goals.filter(goal => goal.executionMode === "background" && goal.status === "Running");
+    for (const goal of goals) {
+      try {
+        const response = await apiRequest("/api/runs?runId=" + encodeURIComponent(goal.id));
+        const latest = response.run?.state;
+        if (!latest || latest.id !== goal.id) continue;
+        const index = state.goals.findIndex(item => item.id === goal.id);
+        if (index >= 0) state.goals[index] = latest;
+        const taskIds = new Set((latest.tasks || []).map(task => task.id));
+        state.tasks = state.tasks.filter(task => !taskIds.has(task.id)).concat(latest.tasks || []);
+        if (latest.status !== "Running" && state.runningGoalId === goal.id) state.runningGoalId = "";
+        render();
+      } catch (error) { console.warn("Background run status could not be refreshed.", error); }
+    }
   }
 
   function routeReady(person) {
@@ -1414,7 +1441,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       const name = role === "user" ? "You" : role === "assistant" ? person.name : "Codly Office";
       return '<article class="dm-message dm-' + role + '"><span class="dm-sender">' + esc(name) + '</span><p>' + esc(message.content) + '</p></article>';
     }).join("") : '<div class="dm-empty"><span class="dm-empty-icon">↗</span><strong>Start a conversation</strong><span>Messages and replies will appear here.</span></div>';
-    const routeHint = !state.apiOnline ? "Start the local runtime to message a model." : !routeAvailable ? "Add and save this employee’s model route to receive replies." : "Replies use this employee’s configured model.";
+    const routeHint = !state.apiOnline ? "Start the local runtime to message a model." : cloudUser && !state.modelRouteVaultReady ? "Server setup is incomplete. Ask the workspace owner to configure encrypted model-key storage." : !routeAvailable ? "Add and save this employee’s model route to receive replies." : "Replies use this employee’s configured model.";
     return '<section class="card dm-card"><div class="dm-card-head"><div><div class="section-title">DIRECT MESSAGES</div><p>Private chat with ' + esc(person.name) + '</p></div><span class="dm-online ' + (routeAvailable ? "ready" : "") + '">' + (routeAvailable ? "MODEL READY" : "SETUP NEEDED") + '</span></div><div class="dm-thread" id="dm-thread-' + esc(person.id) + '" aria-live="polite">' + content + (sending ? '<article class="dm-message dm-system"><span class="dm-sender">' + esc(person.name) + '</span><p class="dm-thinking">Thinking<span>…</span></p></article>' : '') + '</div><form id="employee-message-form" data-employee="' + esc(person.id) + '"><div class="dm-composer"><textarea name="message" rows="2" placeholder="Message ' + esc(person.name) + '…" aria-label="Message ' + esc(person.name) + '" required></textarea><button class="send-button" type="submit" aria-label="Send message" ' + (sending ? "disabled" : "") + '>↑</button></div><p class="field-help">' + esc(routeHint) + '</p></form></section>';
   }
 
@@ -1472,7 +1499,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     const route = state.serverRoutes[person.id];
     const keyExists = Boolean(route && route.keyConfigured);
     const routeMatches = Boolean(route && route.provider === person.provider && route.model === person.model && route.baseUrl === person.baseUrl);
-    const routeState = !state.apiOnline ? "Model runtime is offline" : routeMatches && (keyExists || person.provider === "Ollama" || person.provider === "LM Studio") ? "Route ready" : "Save this route to the local runtime";
+    const routeState = !state.apiOnline ? "Model runtime is offline" : cloudUser && !state.modelRouteVaultReady ? "Server setup required" : routeMatches && (keyExists || person.provider === "Ollama" || person.provider === "LM Studio") ? "Route ready" : cloudUser ? "Save this route to the workspace" : "Save this route to the local runtime";
     const employeeTasks = state.tasks.filter(function (task) { return task.assigneeId === person.id || task.assignee === person.name; });
     const latestTasks = employeeTasks.slice(0, 5);
     const currentTask = employeeTasks.find(function (task) { return task.status === "Running"; }) || employeeTasks.find(function (task) { return task.status === "Planned"; });
@@ -1489,7 +1516,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       return '<button class="employee-profile-tab ' + (active ? "active" : "") + '" type="button" role="tab" aria-selected="' + active + '" data-employee-profile-tab="' + tab + '">' + label + (tab === "messages" && state.directMessages[person.id]?.length ? '<span class="employee-tab-count">' + state.directMessages[person.id].length + '</span>' : '') + '</button>';
     }).join("");
     const overview = '<div class="employee-overview-grid"><div class="employee-overview-main"><section class="employee-panel employee-current-work"><div class="employee-panel-heading"><div><span class="employee-kicker">CURRENT ASSIGNMENT</span><h2>' + (currentTask ? esc(currentTask.title) : "No active assignment") + '</h2></div><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span></div><p>' + (currentTask ? esc(currentTask.deliverable || "This employee is assigned to this task.") : person.status === "Offline" ? "This employee is currently unavailable." : "When the Manager assigns work, the live task will show here.") + '</p>' + (currentTask ? '<button class="button small employee-open-task" type="button" data-action="view-task" data-task="' + esc(currentTask.id) + '">Open assignment <span aria-hidden="true">↗</span></button>' : '') + '</section><section class="employee-panel employee-task-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORK HISTORY</span><h2>Recent tasks</h2></div><span class="employee-panel-count">' + employeeTasks.length + '</span></div><div class="employee-task-list">' + taskRows + '</div></section></div><aside class="employee-overview-aside"><section class="employee-panel employee-summary-panel"><span class="employee-kicker">EMPLOYEE PROFILE</span><dl><div><dt>Department</dt><dd>' + esc(person.department) + '</dd></div><div><dt>Role</dt><dd>' + esc(person.role) + '</dd></div><div><dt>Model tier</dt><dd>' + esc(person.tier) + '</dd></div><div><dt>Provider</dt><dd>' + esc(person.provider || "Not configured") + '</dd></div></dl></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">SKILLS</span><h2>Specialties</h2></div></div><p class="employee-skill-copy">' + esc(person.skills || "No skills listed") + '</p></section><section class="employee-panel employee-summary-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">CAPABILITIES</span><h2>Access profile</h2></div></div><div class="capability-list">' + permissionMarkup + '</div><p class="employee-config-note">These capability labels describe specialties. Connected app access follows your OAuth permissions; each operation needs your approval.</p></section></aside></div>';
-    const configuration = '<div class="employee-configuration-grid"><section class="employee-panel employee-route-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">MODEL ROUTING</span><h2>Provider & model</h2></div><span class="employee-route-state ' + (routeMatches && state.apiOnline ? "ready" : "") + '"><i></i>' + esc(routeState) + '</span></div><p class="employee-panel-description">Choose the model route this employee uses. Keys stay in this tab until it closes.</p><div class="employee-route-fields"><div class="field"><label for="employee-provider">Provider</label><select id="employee-provider" data-provider-for="' + esc(person.id) + '">' + providerOptions + '</select></div><div class="field"><label for="employee-model">Model ID</label><input id="employee-model" value="' + esc(person.model) + '" placeholder="Enter a model ID" data-model-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-url">Base URL</label><input id="employee-url" value="' + esc(baseUrl) + '" placeholder="https://…" data-url-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-key">API key</label><input id="employee-key" type="password" placeholder="' + (keyExists ? "Key configured in local runtime" : "Enter key for this session") + '" autocomplete="off"><span class="field-help">The key stays in this tab until it closes. Model requests send it securely through the runtime to your selected provider. It is not saved to your account.</span></div></div><div class="employee-form-actions"><button class="button primary" type="button" data-action="save-provider" data-employee="' + esc(person.id) + '">Save route</button>' + (keyExists ? '<button class="button" type="button" data-action="clear-provider-key" data-employee="' + esc(person.id) + '">Clear key</button>' : '') + '</div></section><div class="employee-configuration-side"><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">EMPLOYEE PROFILE</span><h2>Identity</h2></div></div><div class="field"><label for="employee-name">Display name</label><input id="employee-name" value="' + esc(person.name) + '" data-name-for="' + esc(person.id) + '"></div><button class="button" type="button" data-action="save-name" data-employee="' + esc(person.id) + '">Save name</button></section><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORKING AGREEMENT</span><h2>Standing instructions</h2></div></div><p class="employee-panel-description">Applied to every task this employee works on.</p><textarea class="employee-instructions" id="employee-instructions" placeholder="Add instructions for this employee…">' + esc(person.instructions || "") + '</textarea><button class="button" type="button" data-action="save-instructions" data-employee="' + esc(person.id) + '">Save instructions</button></section></div></div>';
+    const configuration = '<div class="employee-configuration-grid"><section class="employee-panel employee-route-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">MODEL ROUTING</span><h2>Provider & model</h2></div><span class="employee-route-state ' + (routeMatches && state.apiOnline ? "ready" : "") + '"><i></i>' + esc(routeState) + '</span></div><p class="employee-panel-description">Choose the model route this employee uses. Studio stores the provider key encrypted and scopes it to this workspace.</p><div class="employee-route-fields"><div class="field"><label for="employee-provider">Provider</label><select id="employee-provider" data-provider-for="' + esc(person.id) + '">' + providerOptions + '</select></div><div class="field"><label for="employee-model">Model ID</label><input id="employee-model" value="' + esc(person.model) + '" placeholder="Enter a model ID" data-model-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-url">Base URL</label><input id="employee-url" value="' + esc(baseUrl) + '" placeholder="https://…" data-url-for="' + esc(person.id) + '"></div><div class="field"><label for="employee-key">API key</label><input id="employee-key" type="password" placeholder="' + (keyExists ? "Key is stored securely" : "Enter provider API key") + '" autocomplete="off"><span class="field-help">The key is encrypted before storage, never returned to the app, and used by the server only for this workspace's model requests.</span></div></div><div class="employee-form-actions"><button class="button primary" type="button" data-action="save-provider" data-employee="' + esc(person.id) + '">Save route</button>' + (keyExists ? '<button class="button" type="button" data-action="clear-provider-key" data-employee="' + esc(person.id) + '">Clear key</button>' : '') + '</div></section><div class="employee-configuration-side"><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">EMPLOYEE PROFILE</span><h2>Identity</h2></div></div><div class="field"><label for="employee-name">Display name</label><input id="employee-name" value="' + esc(person.name) + '" data-name-for="' + esc(person.id) + '"></div><button class="button" type="button" data-action="save-name" data-employee="' + esc(person.id) + '">Save name</button></section><section class="employee-panel"><div class="employee-panel-heading"><div><span class="employee-kicker">WORKING AGREEMENT</span><h2>Standing instructions</h2></div></div><p class="employee-panel-description">Applied to every task this employee works on.</p><textarea class="employee-instructions" id="employee-instructions" placeholder="Add instructions for this employee…">' + esc(person.instructions || "") + '</textarea><button class="button" type="button" data-action="save-instructions" data-employee="' + esc(person.id) + '">Save instructions</button></section></div></div>';
     const activeTab = state.employeeProfileTab || "overview";
     const tabContent = activeTab === "messages" ? '<div class="employee-message-view">' + renderEmployeeChat(person) + '</div>' : activeTab === "configuration" ? configuration : overview;
     return '<div class="page employee-detail-page"><div class="employee-page-toolbar"><button class="employee-back-button" type="button" data-action="back-employees"><span aria-hidden="true">←</span> All employees</button><span class="employee-page-caption">TEAM MEMBER / ' + esc(person.department) + '</span></div><header class="employee-hero" style="--employee-accent:' + esc(getDepartmentColor(person.department)) + '"><div class="employee-identity">' + employeeDot(person, "employee-avatar") + '<div class="employee-identity-copy"><span class="employee-kicker">' + esc(person.department) + ' · ' + esc(person.tier) + ' MODEL</span><h1>' + esc(person.name) + '</h1><p>' + esc(person.role) + '</p></div></div><div class="employee-hero-status"><span class="employee-status-pill ' + (person.status === "Working" ? "working" : "") + '"><i></i>' + esc(person.status) + '</span><span class="employee-hero-route"><i class="' + (routeMatches && state.apiOnline ? "ready" : "") + '"></i>' + esc(routeState) + '</span></div></header><nav class="employee-profile-tabs" role="tablist" aria-label="Employee details">' + tabs + '</nav><section class="employee-profile-content" role="tabpanel">' + tabContent + '</section></div>';
@@ -1827,7 +1854,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   function syncSendButton() {
     const input = document.getElementById("manager-input");
     const button = document.getElementById("manager-send");
-    if (input && button) button.disabled = !input.value.trim() || state.emergency || state.busyManager || Boolean(state.runningGoalId);
+    if (input && button) button.disabled = !input.value.trim() || state.emergency || state.busyManager || Boolean(state.runningGoalId) || state.goals.some(goal => goal.executionMode === "background" && goal.status === "Running");
   }
 
   function parseManagerPlan(rawText) { return parseTeamPlan(rawText, state.employees); }
@@ -1841,7 +1868,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     if (!clean) return;
     if (state.emergency) { toast("Emergency stop is on. New tasks are paused."); return; }
     if (handleOfficeIntent(clean)) return;
-    if (state.busyManager || state.runningGoalId) return;
+    if (state.busyManager || state.runningGoalId || state.goals.some(goal => goal.executionMode === "background" && goal.status === "Running")) return;
     const manager = employee("staff-0");
     if (!manager || !routeReady(manager)) { toast("Configure a provider, model and API key for Manager under Employees first."); return; }
     const scroll = document.querySelector(".manager-scroll"); if (scroll) scroll.scrollTop = 0;
@@ -2077,6 +2104,34 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     if (!manager || !routeReady(manager)) { toast("Manager's model route is not available. Reconfigure it before running this team."); return; }
     const missing = goal.tasks.filter(task => task.status !== "Done" && !resolveWebsiteAuditTarget(task, goal)).map(task => employee(task.assigneeId)).filter(person => !person || !routeReady(person));
     if (missing.length) { toast(ui("Plan başlamadan önce atanan tüm çalışanların modellerini ayarla.", "Configure all assigned employees before starting the plan.")); return; }
+    const needsInteractiveApproval = goal.tasks.some(task => task.status !== "Done" && task.useConnections);
+    if (cloudUser && state.backgroundRuns && !needsInteractiveApproval) {
+      const previousStatus = goal.status;
+      goal.status = "Running";
+      goal.approvedAt = goal.approvedAt || new Date().toISOString();
+      goal.executionMode = "background";
+      goal.error = "";
+      state.runningGoalId = goal.id;
+      persist();
+      render();
+      try {
+        await flushCloudSave(persistedSnapshot());
+        const result = await apiRequest("/api/runs", { operation: "enqueue", goal: goal });
+        state.runningGoalId = "";
+        if (result.queued && !backgroundPollTimer) backgroundPollTimer = setInterval(syncBackgroundRuns, 5000);
+        toast(ui("Ekip sunucuda çalışmaya başladı. Tarayıcıyı kapatsan da ilerleme kaydedilir.", "The team is running on the server. Progress continues if you close this browser."));
+        render();
+      } catch (error) {
+        state.runningGoalId = "";
+        goal.status = previousStatus;
+        goal.executionMode = "interactive";
+        goal.error = error.message;
+        persist();
+        render();
+        toast(error.message);
+      }
+      return;
+    }
     const previousGoalStatus = goal.status;
     const previousApprovedAt = goal.approvedAt;
     let leaseBusy = false;
@@ -2264,7 +2319,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       if (key) key.value = "";
       persist();
       render();
-      toast("Model route configured for this workspace and tab.");
+      toast(cloudUser ? "Model route configured for this workspace." : "Model route configured for this tab.");
     } catch (error) {
       if (!isCurrent()) return;
       toast("Could not save route: " + error.message);
@@ -2278,11 +2333,11 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
 
     try {
-      const result = await apiRequest("/api/routes/clear-key", { employeeId: employeeId });
+      const result = await apiRequest("/api/routes", { employeeId: employeeId, clearKey: true });
       if (!isCurrent()) return;
       if (result.route) state.serverRoutes[employeeId] = result.route;
       render();
-      toast("The in-memory provider key was cleared.");
+      toast("The saved provider key was cleared.");
     } catch (error) {
       if (!isCurrent()) return;
       toast("Could not clear key: " + error.message);
@@ -2559,7 +2614,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         const syncLabel = cloudSyncStatus === "synced" ? ui("Eşitlendi", "Synced") : cloudSyncStatus === "syncing" ? ui("Eşitleniyor", "Syncing") : cloudSyncStatus === "conflict" ? ui("Çakışma", "Conflict") : cloudSyncStatus === "error" ? ui("Hata", "Error") : esc(cloudSyncStatus);
         const activeRole = state.workspaces.find(item => item.id === state.activeWorkspaceId)?.role;
         const roleText = studioLocale() === "tr-TR" ? activeRole === "owner" ? "Sahip" : activeRole === "admin" ? "Yönetici" : "Üye" : workspaceRoleLabel(activeRole);
-        showModal("Account", '<div class="account-card"><span class="account-avatar">' + esc((cloudUser.email || "?").charAt(0).toUpperCase()) + '</span><div class="account-copy"><strong>' + esc(cloudUser.email || "") + '</strong><span>' + ui("Oturum açık", "Signed in") + '</span></div><span class="set-chip">' + esc(roleText) + '</span></div><div class="account-rows"><div class="account-row"><span>' + ui("Çalışma alanı", "Workspace") + '</span><strong>' + esc(workspaceName) + '</strong></div><div class="account-row"><span>Workspace sync</span><strong class="account-state ' + syncTone + '"><i></i>' + syncLabel + '</strong></div><div class="account-row"><span>Model runtime</span><strong class="account-state ' + (state.apiOnline ? "ok" : "bad") + '"><i></i>' + (state.apiOnline ? ui("Hazır", "Ready") : ui("Çevrimdışı", "Offline")) + '</strong></div></div><p class="account-note">' + settingsIcon("Keys") + '<span>Model provider keys stay in this browser tab until it closes.</span></p>', '<div class="modal-actions account-actions"><button class="button" data-action="account-settings">' + ui("Ayarlar", "Settings") + '</button><button class="button danger" data-action="sign-out">' + ui("Çıkış yap", "Sign out") + '</button></div>', "account-modal");
+        showModal("Account", '<div class="account-card"><span class="account-avatar">' + esc((cloudUser.email || "?").charAt(0).toUpperCase()) + '</span><div class="account-copy"><strong>' + esc(cloudUser.email || "") + '</strong><span>' + ui("Oturum açık", "Signed in") + '</span></div><span class="set-chip">' + esc(roleText) + '</span></div><div class="account-rows"><div class="account-row"><span>' + ui("Çalışma alanı", "Workspace") + '</span><strong>' + esc(workspaceName) + '</strong></div><div class="account-row"><span>Workspace sync</span><strong class="account-state ' + syncTone + '"><i></i>' + syncLabel + '</strong></div><div class="account-row"><span>Model runtime</span><strong class="account-state ' + (state.apiOnline ? "ok" : "bad") + '"><i></i>' + (state.apiOnline ? ui("Hazır", "Ready") : ui("Çevrimdışı", "Offline")) + '</strong></div></div><p class="account-note">' + settingsIcon("Keys") + '<span>' + ui("Bulut model anahtarları şifreli olarak çalışma alanında saklanır.", "Cloud model keys are encrypted in workspace storage.") + '</span></p>', '<div class="modal-actions account-actions"><button class="button" data-action="account-settings">' + ui("Ayarlar", "Settings") + '</button><button class="button danger" data-action="sign-out">' + ui("Çıkış yap", "Sign out") + '</button></div>', "account-modal");
       } else toast("Local demo profile.");
     }
     if (target.closest("#stop-all")) {

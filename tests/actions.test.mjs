@@ -16,7 +16,7 @@ function setup(){
   if(path.endsWith('/execute')){executions++;assert.equal(body.account,'ca_A');if(failExecute)throw new Error('Timed out after write');return {result_type:'completed',data:{messageId:'fixture-result',access_token:'must-not-leak'}};}
   return {config:{user_id:composioUserId('user-A','workspace-A')}};
  }};
- const options={apiKey:'dummy-server-key',authorize:async()=>({id:'user-A',workspace:{},budgets:{}}),store,composio,callModel:async()=>({text:JSON.stringify(decision),usage:{total_tokens:10}})};
+ const options={apiKey:'dummy-server-key',authorize:async()=>({id:'user-A',workspace:{},budgets:{}}),routeVault:{get:async()=>({...route})},store,composio,callModel:async()=>({text:JSON.stringify(decision),usage:{total_tokens:10}})};
  const prepare=()=>handleActions(req({operation:'prepare',runId:'task-A',employeeId:'staff-1',intent:'Send the requested email',requestId:randomUUID(),route}),options);
  return {options,rows,prepare,executions:()=>executions,setFailure:()=>{failExecute=true;}};
 }
