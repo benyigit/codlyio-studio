@@ -1307,8 +1307,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
 
   function renderWorkflows() {
-    const rows = state.workflows.map(function (workflow) { return '<article class="workflow-row"><div><strong>' + esc(workflow.name) + '</strong><span>' + esc(workflow.schedule) + ' · ' + esc(workflow.timeZone) + ' · ' + esc(workflow.prompt) + '</span></div><button class="switch ' + (workflow.active ? "on" : "") + '" data-action="toggle-workflow" data-workflow="' + esc(workflow.id) + '"></button></article>'; }).join("");
-    return '<div class="page">' + pageHeader("Workflows", "Workflow schedules can be drafted here. A durable scheduler and automated runs are not connected yet.", '<button class="button primary" data-action="new-workflow">＋ New recurring workflow</button>') + (rows ? rows : '<div class="empty-state"><strong>No recurring workflows yet</strong>Ask the Manager for something recurring or create one here.</div>') + '</div>';
+    const rows = state.workflows.map(function (workflow) { return '<article class="workflow-row"><div><strong>' + esc(workflow.name) + '</strong><span>' + esc(workflow.schedule) + ' · ' + esc(workflow.timeZone) + ' · ' + esc(workflow.prompt) + '</span></div><span class="status-badge">' + ui("Taslak · henüz çalışmıyor", "Draft · not running") + '</span></article>'; }).join("");
+    return '<div class="page">' + pageHeader("Workflows", ui("Tekrarlanan işler taslak olarak kaydedilir. Kalıcı zamanlayıcı tamamlanınca çalıştırılabilecekler.", "Recurring work can be saved as drafts. Runs will be enabled when the durable scheduler is ready."), '<button class="button primary" data-action="new-workflow">＋ ' + ui("Yeni iş akışı", "New workflow") + '</button>') + (rows ? rows : '<div class="empty-state"><strong>' + ui("Henüz iş akışı taslağı yok", "No workflow drafts yet") + '</strong>' + ui("Tekrarlanan bir işi burada planlayabilirsin.", "Draft a recurring task here.") + '</div>') + '</div>';
   }
 
   function renderUsage() {
@@ -2320,9 +2320,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       event.preventDefault();
       const data = new FormData(event.target);
       const schedule = data.get("schedule") === "Custom" ? "Cron " + String(data.get("cron") || "") : String(data.get("schedule"));
-      state.workflows.unshift({ id: "flow-" + Date.now(), name: String(data.get("name")), prompt: String(data.get("prompt")), schedule: schedule, timeZone: TIME_ZONES.includes(String(data.get("timeZone"))) ? String(data.get("timeZone")) : workspaceTimeZone(), active: !state.emergency });
-      addActivity("Recurring workflow created locally: " + String(data.get("name")), "workflow");
-      persist(); closeModal(); render(); toast("Local recurring workflow created. No scheduled run was started.");
+      state.workflows.unshift({ id: "flow-" + Date.now(), name: String(data.get("name")), prompt: String(data.get("prompt")), schedule: schedule, timeZone: TIME_ZONES.includes(String(data.get("timeZone"))) ? String(data.get("timeZone")) : workspaceTimeZone(), active: false });
+      addActivity("Recurring workflow draft saved: " + String(data.get("name")), "workflow");
+      persist(); closeModal(); render(); toast(ui("İş akışı taslağı kaydedildi; henüz zamanlanmış bir çalışma başlatılmadı.", "Workflow draft saved; no scheduled run has started."));
     } else if (event.target.id === "employee-message-form") {
       event.preventDefault();
       const person = employee(event.target.dataset.employee);

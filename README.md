@@ -106,4 +106,4 @@ Resmi API: [Sessions](https://docs.composio.dev/docs/configuring-sessions), [ara
 
 Supabase redirect listesinde `https://studio.codlyio.com/office` bulunmalıdır; giriş ekranı şifre sıfırlama ve doğrulama e-postasını yeniden gönderme akışlarını destekler.
 
-Onaylanan kapsam ve mimari kararlar için [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md), LyngL ekran incelemesi için [LYNGL_RESEARCH.md](LYNGL_RESEARCH.md) dosyasına bakın.
+Onaylanan kapsam ve mimari kararlar için [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md), geliştirme sırası ve tamamlanma ölçütleri için [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md), LyngL ekran incelemesi için [LYNGL_RESEARCH.md](LYNGL_RESEARCH.md) dosyasına bakın.
