@@ -1487,7 +1487,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const logoTile = '<span class="set-logo">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : '<span>' + esc(workspaceName.trim().charAt(0).toUpperCase() || "C") + '</span>') + '</span>';
     const tabs = SETTINGS_TABS.map(function (tab) { return '<button class="set-tab ' + (state.settingsTab === tab ? "active" : "") + (tab === "Emergency stop" ? " danger" : "") + '" data-settings-tab="' + esc(tab) + '">' + settingsIcon(tab) + '<span>' + esc(tab) + '</span></button>'; }).join("");
     const pill = function (label, value, tone) { return '<div class="set-stat"><span>' + label + '</span><strong class="' + (tone || "") + '"><i></i>' + value + '</strong></div>'; };
-    const hero = '<header class="set-hero">' + logoTile + '<div class="set-hero-copy"><span class="set-kicker">' + ui("ÇALIŞMA ALANI AYARLARI", "WORKSPACE SETTINGS") + '</span><h1>' + esc(workspaceName) + '</h1><p>' + (state.workspaceProfile ? esc([state.workspaceProfile.type, state.workspaceProfile.industry].filter(Boolean).join(" · ") || ui("Çalışma alanı", "Workspace")) : ui("Çalışma alanı, model ayarları, politikalar ve güvenlik sınırları.", "Workspace, model routing, policies and safety boundaries.")) + '</p></div><div class="set-stats">' + pill("Model runtime", state.apiOnline ? "Local runtime" : "Runtime offline", state.apiOnline ? "ok" : "warn") + pill("Workspace sync", cloudUser ? esc(cloudSyncStatus) : "Local only", cloudSyncStatus === "synced" ? "ok" : cloudSyncStatus === "error" || cloudSyncStatus === "conflict" ? "bad" : "") + pill(ui("Durum", "Status"), state.emergency ? "Stopped" : "Running", state.emergency ? "bad" : "ok") + pill("Your role", "Owner") + '</div></header>';
+    const currentWorkspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    const currentRole = currentWorkspace?.role || "owner";
+    const roleLabel = currentRole === "owner" ? ui("Sahip", "Owner") : currentRole === "admin" ? ui("Yönetici", "Admin") : ui("Üye", "Member");
+    const hero = '<header class="set-hero">' + logoTile + '<div class="set-hero-copy"><span class="set-kicker">' + ui("ÇALIŞMA ALANI AYARLARI", "WORKSPACE SETTINGS") + '</span><h1>' + esc(workspaceName) + '</h1><p>' + (state.workspaceProfile ? esc([state.workspaceProfile.type, state.workspaceProfile.industry].filter(Boolean).join(" · ") || ui("Çalışma alanı", "Workspace")) : ui("Çalışma alanı, model ayarları, politikalar ve güvenlik sınırları.", "Workspace, model routing, policies and security boundaries.")) + '</p></div><div class="set-stats">' + pill("Model runtime", state.apiOnline ? "Local runtime" : "Runtime offline", state.apiOnline ? "ok" : "warn") + pill("Workspace sync", cloudUser ? esc(cloudSyncStatus) : "Local only", cloudSyncStatus === "synced" ? "ok" : cloudSyncStatus === "error" || cloudSyncStatus === "conflict" ? "bad" : "") + pill(ui("Durum", "Status"), state.emergency ? "Stopped" : "Running", state.emergency ? "bad" : "ok") + pill(ui("Rolün", "Your role"), roleLabel) + '</div></header>';
     const saveBar = function (action, label) { return '<span class="set-foot-note">' + ui("Değişiklikler bu çalışma alanına kaydedilir.", "Changes are saved to this workspace.") + '</span><button class="button primary" data-action="' + action + '">' + label + '</button>'; };
     let content = "";
     if (state.settingsTab === "General") {
@@ -1695,6 +1698,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       state.tasks = tasks.concat(state.tasks);
       addActivity("Manager created a plan with " + tasks.length + " tasks: " + clean, "goal");
       persist();
+      if (cloudUser) {
+        try { await flushCloudSave(persistedSnapshot()); }
+        catch (saveError) { cloudSyncStatus = saveError.code === "WORKSPACE_CONFLICT" ? "conflict" : "error"; syncNotice(); toast(ui("Plan bu cihazda hazır ancak buluta eşitlenmedi.", "The plan is ready on this device but has not synced to the cloud.")); }
+      }
       toast("Manager plan is ready. Review it, then choose Run team.");
     } catch (error) {
       if (!isCurrent()) return;
@@ -1911,6 +1918,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     persist();
     render();
     try {
+      if (cloudUser) await flushCloudSave(persistedSnapshot());
+      if (!isCurrent()) return;
       for (const task of goal.tasks) {
         if (task.status === "Done") continue;
         if (state.emergency) { task.status = "Needs attention"; task.error = "Emergency stop was enabled before this task started."; syncTask(task); break; }
@@ -1937,6 +1946,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         addActivity(person.name + " started: " + task.title, "work");
         persist();
         render();
+        if (cloudUser) await flushCloudSave(persistedSnapshot());
+        if (!isCurrent()) return;
         const previousWork = goal.tasks.filter(function (other) { return other !== task && other.status === "Done"; }).map(function (other) {
           return "Task: " + other.title + "\nEmployee: " + other.assignee + "\nResult:\n" + other.output;
         }).join("\n\n");
@@ -1969,6 +1980,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         }
       }
       if (!state.emergency && goal.tasks.every(function (task) { return task.status === "Done"; })) {
+        if (cloudUser) await flushCloudSave(persistedSnapshot());
+        if (!isCurrent()) return;
         addActivity("Manager is reviewing the team's deliverables.", "work");
         render();
         const work = goal.tasks.map(function (task) { return "Task: " + task.title + "\nEmployee: " + task.assignee + "\nDeliverable:\n" + task.output; }).join("\n\n---\n\n");
@@ -1991,6 +2004,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       if (!isCurrent()) return;
       state.runningGoalId = "";
       persist();
+      if (cloudUser) {
+        try { await flushCloudSave(persistedSnapshot()); }
+        catch (saveError) { cloudSyncStatus = saveError.code === "WORKSPACE_CONFLICT" ? "conflict" : "error"; syncNotice(); }
+      }
       render();
       toast(goal.status === "Awaiting approval" ? ui("İşlem hazır; ayrıntıları onayını bekliyor.", "Action prepared; review and approve its details.") : goal.status === "Done" ? "The team finished. Manager's final report is ready." : "The team run needs attention. Check task details and model routes.");
     }
