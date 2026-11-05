@@ -188,15 +188,33 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
         }));
       }
       const data = workspace.data || {};
-      let row;
-      if (expectedRevision == null) {
-        row = await unwrap(client.from("workspace_snapshots").insert({ workspace_id: workspaceId, data, revision: 1 }).select("revision").single());
-      } else {
-        row = await unwrap(client.from("workspace_snapshots").update({ data, revision: expectedRevision + 1, updated_at: new Date().toISOString() }).eq("workspace_id", workspaceId).eq("revision", expectedRevision).select("revision").maybeSingle());
-        if (!row) throw Object.assign(new Error("This workspace changed on another device. Reload it before saving more changes."), { code: "WORKSPACE_CONFLICT" });
+      try {
+        const revision = await unwrap(client.rpc("save_workspace_snapshot", {
+          target_workspace_id: workspaceId,
+          expected_revision: expectedRevision,
+          snapshot: data
+        }));
+        revisions[workspaceId] = Number(revision);
+        return Number(revision);
+      } catch (error) {
+        // Keep existing deployments working while the database migration is
+        // pending. This branch is unreachable once PostgREST exposes the RPC.
+        if (error?.code === "PGRST202") {
+          let row;
+          if (expectedRevision == null) {
+            row = await unwrap(client.from("workspace_snapshots").insert({ workspace_id: workspaceId, data, revision: 1 }).select("revision").single());
+          } else {
+            row = await unwrap(client.from("workspace_snapshots").update({ data, revision: expectedRevision + 1, updated_at: new Date().toISOString() }).eq("workspace_id", workspaceId).eq("revision", expectedRevision).select("revision").maybeSingle());
+            if (!row) throw Object.assign(new Error("This workspace changed on another device. Reload it before saving more changes."), { code: "WORKSPACE_CONFLICT" });
+          }
+          revisions[workspaceId] = Number(row.revision);
+          return Number(row.revision);
+        }
+        if (error?.code === "40001") {
+          throw Object.assign(new Error("This workspace changed on another device. Reload it before saving more changes."), { code: "WORKSPACE_CONFLICT" });
+        }
+        throw error;
       }
-      revisions[workspaceId] = Number(row.revision);
-      return Number(row.revision);
     },
     async createWorkspaceInvite(workspaceId, email, role, tokenHash) {
       return unwrap(client.rpc("create_workspace_invite", { target_workspace_id: workspaceId, invite_email: email, invite_role: role, supplied_token_hash: tokenHash }));

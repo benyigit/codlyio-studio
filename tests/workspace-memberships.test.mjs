@@ -8,6 +8,39 @@ const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-22222
 const migration=()=>readFile(new URL('../supabase/migrations/20261105194202_workspace_memberships.sql',import.meta.url),'utf8');
 const runLedger=()=>readFile(new URL('../supabase/migrations/20261105194310_workspace_run_ledger.sql',import.meta.url),'utf8');
 const memberManagement=()=>readFile(new URL('../supabase/migrations/20261105194330_workspace_member_management.sql',import.meta.url),'utf8');
+const secureSnapshotWrites=()=>readFile(new URL('../supabase/migrations/20261105204720_secure_workspace_snapshot_writes.sql',import.meta.url),'utf8');
+
+test('workspace snapshot writes enforce membership, role boundaries, secrets, and revision checks',async()=>{
+ const db=new PGlite();
+ try {
+  await db.exec(`create schema auth; create role anon; create role authenticated; grant usage on schema public,auth to authenticated;
+   create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz); insert into auth.users values('${A}','owner@example.test',now()),('${B}','member@example.test',now());
+   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+   create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
+   create table public.workspace_snapshots(user_id uuid primary key references auth.users(id),data jsonb not null,revision bigint not null default 1,updated_at timestamptz not null default now());
+   insert into public.workspace_snapshots(user_id,data) values('${A}','{"workspaces":[{"id":"workspace-a","name":"A","data":{"tasks":[],"employees":[{"id":"dev"}],"settings":{"theme":"dark"},"workspaceProfile":{"name":"Acme"}}}]}');
+   create table public.external_actions(id uuid primary key,user_id uuid not null references auth.users(id),workspace_id text not null,run_id text not null,employee_id text not null,status text not null default 'preparing',proposal jsonb not null,signature text not null,result jsonb,error text,created_at timestamptz not null default now(),updated_at timestamptz not null default now());
+   alter table public.external_actions enable row level security; grant select,insert,update on public.external_actions to authenticated;`);
+  await db.exec(await migration());
+  await db.exec(await secureSnapshotWrites());
+  const workspace=(await db.query("select id from public.workspaces where owner_user_id=$1",[A])).rows[0].id;
+  await db.query('insert into public.workspace_members(workspace_id,user_id,role) values($1,$2,$3)',[workspace,B,'member']);
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='${A}';`);
+  let data={tasks:[{id:'task-1'}],employees:[{id:'dev'}],settings:{theme:'dark'},workspaceProfile:{name:'Acme'}};
+  assert.equal((await db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,1,data])).rows[0].save_workspace_snapshot,2);
+  await db.exec(`set request.jwt.claim.sub='${B}';`);
+  data={...data,tasks:[{id:'task-2'}]};
+  assert.equal((await db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,2,data])).rows[0].save_workspace_snapshot,3);
+  await assert.rejects(db.query('update public.workspace_snapshots set revision=4 where workspace_id=$1',[workspace]),/permission denied/i);
+  await assert.rejects(db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,2,data]),/Workspace changed/i);
+  await assert.rejects(db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,3,{...data,employees:[{id:'changed'}]}]),/Only workspace managers/i);
+  await assert.rejects(db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,3,{...data,settings:{api_key:'never-save'}}]),/Credentials cannot be stored/i);
+  await db.exec(`reset role; update public.workspace_members set role='admin' where workspace_id='${workspace}' and user_id='${B}'; set role authenticated;`);
+  assert.equal((await db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,3,{...data,settings:{theme:'light'}}])).rows[0].save_workspace_snapshot,4);
+  await db.exec("set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';");
+  await assert.rejects(db.query('select public.save_workspace_snapshot($1,$2,$3)',[workspace,4,data]),/Workspace membership required/i);
+ } finally { await db.close(); }
+});
 
 test('workspace migration preserves per-account data and isolates legacy ID collisions',async()=>{
  const db=new PGlite();

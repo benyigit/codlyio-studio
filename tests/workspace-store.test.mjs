@@ -19,6 +19,17 @@ test('run lease methods use authenticated Supabase RPCs and preserve idempotency
  assert.deepEqual(calls.map(call=>call.name),['claim_workspace_run','checkpoint_workspace_run','renew_workspace_run_lease','release_workspace_run','list_workspace_members','list_workspace_invites','remove_workspace_member']);
  assert.equal(calls[1].args.event_key_value,'event-a');assert.equal(calls[1].args.supplied_lease_token,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 });
+test('workspace snapshots use the role-aware compare-and-swap RPC',async()=>{
+ const calls=[];const auth={getUser:async()=>({data:{user:{id:'owner'}}})};
+ const rpc=async(name,args)=>{calls.push({name,args});return {data:7};};
+ const from=()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:'workspace-a'}})})})});
+ const client=createWorkspaceStore({url:'https://example.invalid',publishableKey:'dummy'},{createClient:()=>({auth,rpc,from})});
+ const snapshot={activeWorkspaceId:'workspace-a',workspaces:[{id:'workspace-a',data:{tasks:[]}}]};
+ assert.equal(await client.saveSnapshot(snapshot,'owner',6),7);
+ assert.deepEqual(calls,[{name:'save_workspace_snapshot',args:{target_workspace_id:'workspace-a',expected_revision:6,snapshot:{tasks:[]}}}]);
+ const conflicting=createWorkspaceStore({url:'https://example.invalid',publishableKey:'dummy'},{createClient:()=>({auth,from,rpc:async()=>({error:Object.assign(new Error('revision conflict'),{code:'40001'})})})});
+ await assert.rejects(conflicting.saveSnapshot(snapshot,'owner',6),error=>error.code==='WORKSPACE_CONFLICT'&&/another device/.test(error.message));
+});
 test('newer durable run state restores after reload without replacing a newer workspace snapshot',()=>{
  const base={goals:[{id:'goal-a',title:'Old',status:'Planned',tasks:[]}],tasks:[]};const snapshotAt='2026-11-05T10:00:00.000Z';
  const updated={id:'goal-a',title:'Work',status:'Running',tasks:[{id:'task-a',status:'Running'}]};
