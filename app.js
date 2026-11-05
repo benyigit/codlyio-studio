@@ -3,6 +3,7 @@ import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setDepartmentCo
 import { createWorkspaceStore } from "./workspace-store.js";
 import { createRuntimeClient } from "./runtime-client.js";
 import { recoverAsCopies } from "./workspace-recovery.js";
+import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings, availableEmployeeProfileTabs } from "./workspace-permissions.js";
 
 (function () {
   "use strict";
@@ -315,6 +316,16 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   function canChangeWorkspace() {
     if (!workInFlight() && !state.recovering) return true;
     toast(ui("Devam eden işlem bitmeden çalışma alanını değiştiremezsin.", "Wait for the current operation before changing workspaces."));
+    return false;
+  }
+  function canManageActiveWorkspace() {
+    if (!cloudUser) return true;
+    const workspace = (state.workspaces || []).find(item => item.id === state.activeWorkspaceId);
+    return canManageWorkspaceRole(workspace?.role);
+  }
+  function requireWorkspaceManager() {
+    if (canManageActiveWorkspace()) return true;
+    toast(ui("Bu ayarı yalnızca çalışma alanı yöneticileri değiştirebilir.", "Only workspace owners and admins can change this setting."));
     return false;
   }
   function ui(tr, en) { return studioLocale() === "tr-TR" ? tr : en; }
@@ -1291,9 +1302,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   function renderActivity() {
+    const activeWorkspace = (state.workspaces || []).find(item => item.id === state.activeWorkspaceId);
+    const canManage = !cloudUser || canManageWorkspaceRole(activeWorkspace?.role);
     const meetings = state.meetings.length ? '<h2 class="serif" style="margin-top:24px;font-size:22px;font-weight:400">Meeting notes</h2><div class="meeting-history">' + state.meetings.slice(0, 10).map(function (meeting) { const names = meeting.participantNames || meeting.participants.map(function (id) { return employee(id)?.name || "Employee"; }); return '<article class="card"><p class="eyebrow">' + new Date(meeting.createdAt).toLocaleString(studioLocale()) + ' · ' + names.map(esc).join(", ") + '</p><h3>' + esc(meeting.subject) + '</h3><p>' + esc(meeting.summary || "No model summary was produced.") + '</p>' + (meeting.notes ? '<pre class="task-output">' + esc(meeting.notes) + '</pre>' : '') + '</article>'; }).join("") + '</div>' : '';
     const rows = state.activity.length ? '<div class="activity-list">' + state.activity.filter(item => state.settings.showSystemEvents !== false || item.kind !== "system").map(function (item) { return '<div class="activity-item"><span class="activity-marker"></span><span>' + esc(item.text) + '<br><span class="muted">' + new Date(item.time).toLocaleString(studioLocale()) + '</span></span></div>'; }).join("") + '</div>' : '<div class="empty-state"><strong>No activity yet</strong>Everything the team does will appear here.</div>';
-    return '<div class="page">' + pageHeader("Activity", "Everything your team did, as it happened.") + '<div class="setting-row"><span>Show system events</span><button class="switch ' + (state.settings.showSystemEvents !== false ? "on" : "") + '" data-setting-switch="showSystemEvents" aria-label="Show system events"></button></div>' + meetings + rows + '</div>';
+    return '<div class="page">' + pageHeader("Activity", "Everything your team did, as it happened.") + (canManage ? '<div class="setting-row"><span>Show system events</span><button class="switch ' + (state.settings.showSystemEvents !== false ? "on" : "") + '" data-setting-switch="showSystemEvents" aria-label="Show system events"></button></div>' : '') + meetings + rows + '</div>';
   }
 
   function renderContent() { return renderOutputLibrary(true); }
@@ -1467,7 +1480,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       const statusClass = String(task.status || "planned").toLowerCase().replace(/[^a-z]+/g, "-");
       return '<button class="employee-task-row" type="button" data-action="view-task" data-task="' + esc(task.id) + '"><span class="employee-task-mark ' + statusClass + '"></span><span class="employee-task-copy"><strong>' + esc(task.title) + '</strong><small>' + esc(task.department || person.department) + '</small></span><span class="employee-task-state">' + esc(task.status || "Planned") + '</span><span class="employee-task-arrow" aria-hidden="true">↗</span></button>';
     }).join("") : '<div class="employee-empty-state"><span class="employee-empty-icon" aria-hidden="true">◌</span><strong>No tasks yet</strong><span>Assigned work and its progress will appear here.</span></div>';
-    const tabs = ["overview", "messages", "configuration"].map(function (tab) {
+    const activeRole = state.workspaces.find(item => item.id === state.activeWorkspaceId)?.role;
+    const profileTabs = availableEmployeeProfileTabs(activeRole, Boolean(cloudUser));
+    if (!profileTabs.includes(state.employeeProfileTab)) state.employeeProfileTab = "overview";
+    const tabs = profileTabs.map(function (tab) {
       const active = (state.employeeProfileTab || "overview") === tab;
       const label = tab === "overview" ? "Overview" : tab === "messages" ? "Messages" : "Configuration";
       return '<button class="employee-profile-tab ' + (active ? "active" : "") + '" type="button" role="tab" aria-selected="' + active + '" data-employee-profile-tab="' + tab + '">' + label + (tab === "messages" && state.directMessages[person.id]?.length ? '<span class="employee-tab-count">' + state.directMessages[person.id].length + '</span>' : '') + '</button>';
@@ -1626,7 +1642,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const workspaceName = (state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio";
     const logo = state.settings.workspaceLogo;
     const logoTile = '<span class="set-logo">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : '<span>' + esc(workspaceName.trim().charAt(0).toUpperCase() || "C") + '</span>') + '</span>';
-    const tabs = SETTINGS_TABS.map(function (tab) { return '<button class="set-tab ' + (state.settingsTab === tab ? "active" : "") + (tab === "Emergency stop" ? " danger" : "") + '" data-settings-tab="' + esc(tab) + '">' + settingsIcon(tab) + '<span>' + esc(tab) + '</span></button>'; }).join("");
+    const managerAccess = canManageActiveWorkspace();
+    const currentWorkspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+    const visibleSettingsTabs = availableWorkspaceSettings(SETTINGS_TABS, currentWorkspace?.role, Boolean(cloudUser));
+    if (!visibleSettingsTabs.includes(state.settingsTab)) state.settingsTab = "General";
+    const tabs = visibleSettingsTabs.map(function (tab) { return '<button class="set-tab ' + (state.settingsTab === tab ? "active" : "") + (tab === "Emergency stop" ? " danger" : "") + '" data-settings-tab="' + esc(tab) + '">' + settingsIcon(tab) + '<span>' + esc(tab) + '</span></button>'; }).join("");
     const pill = function (label, value, tone) { return '<div class="set-stat"><span>' + label + '</span><strong class="' + (tone || "") + '"><i></i>' + value + '</strong></div>'; };
     const currentWorkspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
     const currentRole = currentWorkspace?.role || "owner";
@@ -1635,6 +1655,11 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const saveBar = function (action, label) { return '<span class="set-foot-note">' + ui("Değişiklikler bu çalışma alanına kaydedilir.", "Changes are saved to this workspace.") + '</span><button class="button primary" data-action="' + action + '">' + label + '</button>'; };
     let content = "";
     if (state.settingsTab === "General") {
+      if (!managerAccess) {
+        content = settingsGroup("Appearance", "These preferences only affect this device.",
+          settingsItem("Interface theme", "Choose the appearance used on this device.", '<div class="set-segment">' + [["light", ui("Açık", "Light")], ["dark", ui("Koyu", "Dark")]].map(function (option) { return '<label class="' + (interfaceTheme === option[0] ? "active" : "") + '"><input type="radio" name="studio-theme" value="' + option[0] + '" data-theme-setting ' + (interfaceTheme === option[0] ? "checked" : "") + '>' + option[1] + '</label>'; }).join("") + '</div>'));
+        return '<div class="page studio-page settings-page">' + hero + '<nav class="set-tabs" aria-label="Settings">' + tabs + '</nav><div class="set-content">' + content + '</div></div>';
+      }
       const logoControl = '<div class="set-logo-control">' + logoTile + '<label class="button small set-upload"><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-workspace-logo>' + (logo ? ui("Değiştir", "Replace") : ui("Logo yükle", "Upload logo")) + '</label>' + (logo ? '<button class="button small" data-action="remove-logo">' + ui("Kaldır", "Remove") + '</button>' : '') + '</div>';
       content = settingsGroup(ui("Kimlik", "Identity"), ui("Ekibin ve 3D ofisin bu çalışma alanını böyle tanır.", "How your team and 3D office recognise this workspace."),
         settingsItem("Workspace name", ui("Üst menüde ve ofis tabelasında görünür.", "Shown in the top bar and on the office sign."), '<input class="set-input" value="' + esc(workspaceName) + '" data-workspace-name>') +
@@ -2208,6 +2233,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   async function saveEmployeeRoute(employeeId) {
+    if (!requireWorkspaceManager()) return;
     const ownerAtStart = cloudUser?.id || "local";
     const workspaceAtStart = state.activeWorkspaceId;
     const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
@@ -2247,6 +2273,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   }
 
   async function clearProviderKey(employeeId) {
+    if (!requireWorkspaceManager()) return;
     const ownerAtStart = cloudUser?.id || "local";
     const workspaceAtStart = state.activeWorkspaceId;
     const isCurrent = () => (cloudUser?.id || "local") === ownerAtStart && state.activeWorkspaceId === workspaceAtStart;
@@ -2350,6 +2377,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const action = target.closest("[data-action]");
     if (action) {
       const name = action.dataset.action;
+      if (["save-instructions", "save-provider", "clear-provider-key", "save-name", "save-general", "remove-logo", "save-language", "save-brand", "save-budget"].includes(name) && !requireWorkspaceManager()) return;
       if (name === "close-modal" || (name === "backdrop-close" && target === action)) closeModal();
       else if (name === "sign-out") {
         if (!canChangeWorkspace()) return;
@@ -2498,20 +2526,29 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const calendarMode = target.closest("[data-calendar-mode]");
     if (calendarMode) { state.calendarMode = calendarMode.dataset.calendarMode; render(); return; }
     const employeeProfileTab = target.closest("[data-employee-profile-tab]");
-    if (employeeProfileTab) { state.employeeProfileTab = employeeProfileTab.dataset.employeeProfileTab; render(); return; }
+    if (employeeProfileTab) {
+      if (employeeProfileTab.dataset.employeeProfileTab === "configuration" && !requireWorkspaceManager()) return;
+      state.employeeProfileTab = employeeProfileTab.dataset.employeeProfileTab; render(); return;
+    }
     const deptToggle = target.closest("[data-dept-color-toggle]");
     if (deptToggle) { state.deptColorOpen = state.deptColorOpen === deptToggle.dataset.deptColorToggle ? "" : deptToggle.dataset.deptColorToggle; render(); return; }
     const deptColor = target.closest("[data-dept-color]");
-    if (deptColor) { setDepartmentColor(deptColor.dataset.deptColor, deptColor.dataset.color); return; }
+    if (deptColor) { if (requireWorkspaceManager()) setDepartmentColor(deptColor.dataset.deptColor, deptColor.dataset.color); return; }
     const employeeFilter = target.closest("[data-employee-filter]");
     if (employeeFilter) { state.employeeFilter = employeeFilter.dataset.employeeFilter; render(); return; }
     const settingsTab = target.closest("[data-settings-tab]");
-    if (settingsTab) { state.settingsTab = settingsTab.dataset.settingsTab; render(); return; }
+    if (settingsTab) {
+      const currentWorkspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
+      const allowedTabs = availableWorkspaceSettings(SETTINGS_TABS, currentWorkspace?.role, Boolean(cloudUser));
+      if (!allowedTabs.includes(settingsTab.dataset.settingsTab)) { requireWorkspaceManager(); return; }
+      state.settingsTab = settingsTab.dataset.settingsTab; render(); return;
+    }
     const autonomy = target.closest("[data-autonomy]");
-    if (autonomy) { state.settings.autonomy = autonomy.dataset.autonomy; persist(); render(); return; }
+    if (autonomy) { if (requireWorkspaceManager()) { state.settings.autonomy = autonomy.dataset.autonomy; persist(); render(); } return; }
     const switchButton = target.closest("[data-setting-switch]");
     if (switchButton) {
       const key = switchButton.dataset.settingSwitch;
+      if (!requireWorkspaceManager()) return;
       state.settings[key] = key === "showSystemEvents" ? state.settings[key] === false : !state.settings[key];
       persist(); render(); return;
     }
@@ -2521,7 +2558,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         const workspaceName = (state.workspaceProfile && state.workspaceProfile.name) || state.settings.workspaceName || "Codlyio Studio";
         const syncTone = cloudSyncStatus === "synced" ? "ok" : cloudSyncStatus === "error" || cloudSyncStatus === "conflict" ? "bad" : "warn";
         const syncLabel = cloudSyncStatus === "synced" ? ui("Eşitlendi", "Synced") : cloudSyncStatus === "syncing" ? ui("Eşitleniyor", "Syncing") : cloudSyncStatus === "conflict" ? ui("Çakışma", "Conflict") : cloudSyncStatus === "error" ? ui("Hata", "Error") : esc(cloudSyncStatus);
-        showModal("Account", '<div class="account-card"><span class="account-avatar">' + esc((cloudUser.email || "?").charAt(0).toUpperCase()) + '</span><div class="account-copy"><strong>' + esc(cloudUser.email || "") + '</strong><span>' + ui("Oturum açık", "Signed in") + '</span></div><span class="set-chip">Owner</span></div><div class="account-rows"><div class="account-row"><span>' + ui("Çalışma alanı", "Workspace") + '</span><strong>' + esc(workspaceName) + '</strong></div><div class="account-row"><span>Workspace sync</span><strong class="account-state ' + syncTone + '"><i></i>' + syncLabel + '</strong></div><div class="account-row"><span>Model runtime</span><strong class="account-state ' + (state.apiOnline ? "ok" : "bad") + '"><i></i>' + (state.apiOnline ? ui("Hazır", "Ready") : ui("Çevrimdışı", "Offline")) + '</strong></div></div><p class="account-note">' + settingsIcon("Keys") + '<span>Model provider keys stay in this browser tab until it closes.</span></p>', '<div class="modal-actions account-actions"><button class="button" data-action="account-settings">' + ui("Ayarlar", "Settings") + '</button><button class="button danger" data-action="sign-out">' + ui("Çıkış yap", "Sign out") + '</button></div>', "account-modal");
+        const activeRole = state.workspaces.find(item => item.id === state.activeWorkspaceId)?.role;
+        const roleText = studioLocale() === "tr-TR" ? activeRole === "owner" ? "Sahip" : activeRole === "admin" ? "Yönetici" : "Üye" : workspaceRoleLabel(activeRole);
+        showModal("Account", '<div class="account-card"><span class="account-avatar">' + esc((cloudUser.email || "?").charAt(0).toUpperCase()) + '</span><div class="account-copy"><strong>' + esc(cloudUser.email || "") + '</strong><span>' + ui("Oturum açık", "Signed in") + '</span></div><span class="set-chip">' + esc(roleText) + '</span></div><div class="account-rows"><div class="account-row"><span>' + ui("Çalışma alanı", "Workspace") + '</span><strong>' + esc(workspaceName) + '</strong></div><div class="account-row"><span>Workspace sync</span><strong class="account-state ' + syncTone + '"><i></i>' + syncLabel + '</strong></div><div class="account-row"><span>Model runtime</span><strong class="account-state ' + (state.apiOnline ? "ok" : "bad") + '"><i></i>' + (state.apiOnline ? ui("Hazır", "Ready") : ui("Çevrimdışı", "Offline")) + '</strong></div></div><p class="account-note">' + settingsIcon("Keys") + '<span>Model provider keys stay in this browser tab until it closes.</span></p>', '<div class="modal-actions account-actions"><button class="button" data-action="account-settings">' + ui("Ayarlar", "Settings") + '</button><button class="button danger" data-action="sign-out">' + ui("Çıkış yap", "Sign out") + '</button></div>', "account-modal");
       } else toast("Local demo profile.");
     }
     if (target.closest("#stop-all")) {
@@ -2550,8 +2589,13 @@ import { recoverAsCopies } from "./workspace-recovery.js";
 
   document.addEventListener("change", function (event) {
     if (event.target.matches("[data-use-connections]")) { state.useConnections = event.target.checked; render(); return; }
-    if (event.target.matches("[data-dept-color-input]")) { setDepartmentColor(event.target.dataset.deptColorInput, event.target.value); return; }
     const input = event.target;
+    if (!canManageActiveWorkspace() && input.matches("[data-dept-color-input], [data-workspace-logo], [data-provider-for], [data-model-for], [data-url-for], [data-name-for], [data-setting-field], [data-budget-field], [data-content-language], [data-target-market], [data-time-zone], [data-workspace-name]")) {
+      requireWorkspaceManager();
+      render();
+      return;
+    }
+    if (input.matches("[data-dept-color-input]")) { setDepartmentColor(input.dataset.deptColorInput, input.value); return; }
     if (input.matches("[data-interface-language]")) {
       window.codlyioI18n?.setLanguage(input.value);
       render();
@@ -2649,6 +2693,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       } finally { if (submitButton?.isConnected) submitButton.disabled = false; }
     } else if (event.target.id === "workspace-profile-form") {
       event.preventDefault();
+      if (!requireWorkspaceManager()) return;
       const data = new FormData(event.target);
       const name = String(data.get("name") || "").trim();
       if (!name) return;
