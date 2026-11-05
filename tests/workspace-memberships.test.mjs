@@ -8,6 +8,7 @@ const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-22222
 const migration=()=>readFile(new URL('../supabase/migrations/20261105194202_workspace_memberships.sql',import.meta.url),'utf8');
 const runLedger=()=>readFile(new URL('../supabase/migrations/20261105194310_workspace_run_ledger.sql',import.meta.url),'utf8');
 const memberManagement=()=>readFile(new URL('../supabase/migrations/20261105194330_workspace_member_management.sql',import.meta.url),'utf8');
+const memberRemovalFix=()=>readFile(new URL('../supabase/migrations/20261105222118_reject_nonmember_workspace_removal.sql',import.meta.url),'utf8');
 const secureSnapshotWrites=()=>readFile(new URL('../supabase/migrations/20261105204720_secure_workspace_snapshot_writes.sql',import.meta.url),'utf8');
 
 test('workspace snapshot writes enforce membership, role boundaries, secrets, and revision checks',async()=>{
@@ -119,6 +120,12 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
   const workspace=(await db.query("select id from public.workspaces where owner_user_id=$1",[A])).rows[0].id;
   await db.query('insert into public.workspace_members(workspace_id,user_id,role) values($1,$2,$3)',[workspace,B,'member']);
   const tokenA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',tokenB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',outsider='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';`);
+  assert.equal((await db.query('select public.remove_workspace_member($1,$2)',[workspace,B])).rows[0].remove_workspace_member,true);
+  await db.exec('reset role;');
+  assert.equal((await db.query('select * from public.workspace_members where workspace_id=$1 and user_id=$2',[workspace,B])).rows.length,0,'the pre-fix function reproduces the nonmember removal bug');
+  await db.query('insert into public.workspace_members(workspace_id,user_id,role) values($1,$2,$3)',[workspace,B,'member']);
+  await db.exec(await memberRemovalFix());
   await db.exec(`set role authenticated; set request.jwt.claim.sub='${A}';`);
   assert.equal((await db.query('select * from public.list_workspace_members($1)',[workspace])).rows.length,2);
   assert.equal((await db.query('select * from public.list_workspace_invites($1)',[workspace])).rows.length,0);
@@ -141,7 +148,10 @@ test('run ledger grants one renewable lease, records idempotent events and enfor
   assert.deepEqual(duplicate.rows[0].run_state,state);
   await db.exec(`set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';`);
   await assert.rejects(db.query('select * from public.claim_workspace_run($1,$2,$3,$4)',[workspace,'goal-1',{id:'goal-1',status:'Running',tasks:[]},outsider]),/Workspace membership required/i);
-  await db.exec(`reset role; update public.workspace_members set role='admin' where workspace_id='${workspace}' and user_id='${B}'; insert into public.workspace_members(workspace_id,user_id,role) values('${workspace}','33333333-3333-4333-8333-333333333333','member'); set role authenticated; set request.jwt.claim.sub='${B}';`);
+  await assert.rejects(db.query('select public.remove_workspace_member($1,$2)',[workspace,B]),/Workspace manager access required/i);
+  await db.exec('reset role;');
+  assert.equal((await db.query('select role from public.workspace_members where workspace_id=$1 and user_id=$2',[workspace,B])).rows[0].role,'member');
+  await db.exec(`update public.workspace_members set role='admin' where workspace_id='${workspace}' and user_id='${B}'; insert into public.workspace_members(workspace_id,user_id,role) values('${workspace}','33333333-3333-4333-8333-333333333333','member'); set role authenticated; set request.jwt.claim.sub='${B}';`);
   assert.equal((await db.query('select * from public.workspace_run_events where workspace_id=$1',[workspace])).rows.length,2);
   await assert.rejects(db.query('select lease_token from public.workspace_runs where workspace_id=$1',[workspace]),/permission denied/i);
   assert.equal((await db.query('select * from public.list_workspace_members($1)',[workspace])).rows.length,3);
