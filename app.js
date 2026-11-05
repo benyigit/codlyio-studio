@@ -283,6 +283,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
   let activatingUserId = "";
   let authSubscription = null;
   let workspaceSubscription = null;
+  let activeRunLease = null;
+  let runLeaseTimer = null;
+  let runLedgerAvailable = true;
   const initialSearch = new URLSearchParams(window.location.search);
   let returnedFromConnection = initialSearch.get("connections") === "updated";
   const inviteTokenFromUrl = initialSearch.get("invite");
@@ -326,6 +329,45 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     const bytes = new TextEncoder().encode(token);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  function missingRunLedger(error) {
+    return error?.code === "PGRST202" || error?.code === "PGRST205" || error?.code === "42883" || /could not find the function|relation .*workspace_run/i.test(error?.message || "");
+  }
+  async function claimRunLease(goal) {
+    if (!cloudUser || !workspaceStore || !runLedgerAvailable) return true;
+    const lease = { workspaceId: state.activeWorkspaceId, runId: goal.id, token: crypto.randomUUID(), lost: false };
+    try {
+      const result = await workspaceStore.claimWorkspaceRun(lease.workspaceId, lease.runId, Object.assign({}, goal, { status: "Running" }), lease.token);
+      const claimed = Array.isArray(result) ? result[0]?.claimed : result?.claimed;
+      if (!claimed) return false;
+      activeRunLease = lease;
+      clearInterval(runLeaseTimer);
+      runLeaseTimer = setInterval(function () {
+        if (activeRunLease !== lease) return;
+        workspaceStore.renewWorkspaceRunLease(lease.workspaceId, lease.runId, lease.token).catch(function () { lease.lost = true; });
+      }, 25000);
+      return true;
+    } catch (error) {
+      if (missingRunLedger(error)) { runLedgerAvailable = false; return true; }
+      throw error;
+    }
+  }
+  async function checkpointRunLease(goal, eventType, payload) {
+    const lease = activeRunLease;
+    if (!lease || !cloudUser || !workspaceStore || !runLedgerAvailable) return;
+    if (lease.lost) throw Object.assign(new Error(ui("Çalışma kilidi sona erdi. Güvenli biçimde durduruldu.", "The run lease expired. Work was stopped safely.")), { code: "RUN_LEASE_LOST" });
+    const result = await workspaceStore.checkpointWorkspaceRun(lease.workspaceId, lease.runId, lease.token, crypto.randomUUID(), eventType, payload || {}, Object.assign({}, goal, { status: goal.status }));
+    if (Array.isArray(result) && result[0]?.lease_expires_at) lease.expiresAt = result[0].lease_expires_at;
+  }
+  async function releaseRunLease(goal) {
+    const lease = activeRunLease;
+    if (!lease || lease.runId !== goal.id) return;
+    clearInterval(runLeaseTimer);
+    runLeaseTimer = null;
+    activeRunLease = null;
+    if (!workspaceStore || !runLedgerAvailable) return;
+    try { await workspaceStore.releaseWorkspaceRun(lease.workspaceId, lease.runId, lease.token, crypto.randomUUID()); }
+    catch (error) { if (missingRunLedger(error)) runLedgerAvailable = false; else console.warn("Could not release the workspace run lease; it expires automatically.", error); }
   }
   function syncNotice() {
     let banner = document.getElementById("workspace-sync-notice");
@@ -591,6 +633,10 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     cloudSaveTimer = null;
     if (workspaceSubscription) workspaceSubscription.unsubscribe();
     workspaceSubscription = null;
+    clearInterval(runLeaseTimer);
+    runLeaseTimer = null;
+    activeRunLease = null;
+    runLedgerAvailable = true;
     if (cloudUser?.id !== user.id) {
       runtimeClient.clear(); state.busyManager = false; state.runningGoalId = ""; state.dmPending = {}; state.executingExternalAction = false;
       if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
@@ -693,6 +739,9 @@ import { recoverAsCopies } from "./workspace-recovery.js";
           cloudRevisions = {};
           if (workspaceSubscription) workspaceSubscription.unsubscribe();
           workspaceSubscription = null;
+          clearInterval(runLeaseTimer);
+          runLeaseTimer = null;
+          activeRunLease = null;
           cloudSyncStatus = "signed-out";
           showAuthScreen("Oturum kapatıldı.");
         }
@@ -1912,14 +1961,24 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (!manager || !routeReady(manager)) { toast("Manager's model route is not available. Reconfigure it before running this team."); return; }
     const missing = goal.tasks.filter(task => task.status !== "Done").map(task => employee(task.assigneeId)).filter(person => !person || !routeReady(person));
     if (missing.length) { toast(ui("Plan başlamadan önce atanan tüm çalışanların modellerini ayarla.", "Configure all assigned employees before starting the plan.")); return; }
+    const previousGoalStatus = goal.status;
+    const previousApprovedAt = goal.approvedAt;
+    let leaseBusy = false;
     state.runningGoalId = goal.id;
     goal.approvedAt = goal.approvedAt || new Date().toISOString();
     goal.status = "Running";
+    goal.error = "";
     persist();
     render();
     try {
+      if (cloudUser) {
+        const claimed = await claimRunLease(goal);
+        if (!claimed) throw Object.assign(new Error(ui("Bu çalışma başka bir sekmede veya cihazda yürütülüyor.", "This run is already active in another tab or device.")), { code: "RUN_LEASE_BUSY" });
+      }
+      if (!isCurrent()) return;
       if (cloudUser) await flushCloudSave(persistedSnapshot());
       if (!isCurrent()) return;
+      await checkpointRunLease(goal, "run.started", { title: goal.title });
       for (const task of goal.tasks) {
         if (task.status === "Done") continue;
         if (state.emergency) { task.status = "Needs attention"; task.error = "Emergency stop was enabled before this task started."; syncTask(task); break; }
@@ -1948,6 +2007,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         render();
         if (cloudUser) await flushCloudSave(persistedSnapshot());
         if (!isCurrent()) return;
+        await checkpointRunLease(goal, "task.started", { taskId: task.id, title: task.title, assigneeId: person.id });
         const previousWork = goal.tasks.filter(function (other) { return other !== task && other.status === "Done"; }).map(function (other) {
           return "Task: " + other.title + "\nEmployee: " + other.assignee + "\nResult:\n" + other.output;
         }).join("\n\n");
@@ -1977,11 +2037,15 @@ import { recoverAsCopies } from "./workspace-recovery.js";
           syncTask(task);
           persist();
           render();
+          if (cloudUser) await flushCloudSave(persistedSnapshot());
+          if (!isCurrent()) return;
+          await checkpointRunLease(goal, "task.updated", { taskId: task.id, status: task.status, error: task.error || null });
         }
       }
       if (!state.emergency && goal.tasks.every(function (task) { return task.status === "Done"; })) {
         if (cloudUser) await flushCloudSave(persistedSnapshot());
         if (!isCurrent()) return;
+        await checkpointRunLease(goal, "manager.review_started", { completedTasks: goal.tasks.length });
         addActivity("Manager is reviewing the team's deliverables.", "work");
         render();
         const work = goal.tasks.map(function (task) { return "Task: " + task.title + "\nEmployee: " + task.assignee + "\nDeliverable:\n" + task.output; }).join("\n\n---\n\n");
@@ -1998,18 +2062,34 @@ import { recoverAsCopies } from "./workspace-recovery.js";
       }
     } catch (error) {
       if (!isCurrent()) return;
+      if (error.code === "RUN_LEASE_BUSY") {
+        leaseBusy = true;
+        goal.status = previousGoalStatus;
+        goal.approvedAt = previousApprovedAt;
+        goal.error = "";
+        toast(error.message);
+      } else {
       goal.status = "Needs attention";
+      goal.error = error.message;
       addActivity("Team run stopped: " + error.message, "system");
+      }
     } finally {
       if (!isCurrent()) return;
+      if (leaseBusy) { state.runningGoalId = ""; render(); return; }
       state.runningGoalId = "";
       persist();
       if (cloudUser) {
         try { await flushCloudSave(persistedSnapshot()); }
         catch (saveError) { cloudSyncStatus = saveError.code === "WORKSPACE_CONFLICT" ? "conflict" : "error"; syncNotice(); }
       }
+      if (isCurrent()) {
+        try { await checkpointRunLease(goal, "run.finished", { status: goal.status }); }
+        catch (leaseError) { console.warn("Could not save the final run event.", leaseError); }
+      }
+      await releaseRunLease(goal);
+      if (!isCurrent()) return;
       render();
-      toast(goal.status === "Awaiting approval" ? ui("İşlem hazır; ayrıntıları onayını bekliyor.", "Action prepared; review and approve its details.") : goal.status === "Done" ? "The team finished. Manager's final report is ready." : "The team run needs attention. Check task details and model routes.");
+      toast(goal.status === "Awaiting approval" ? ui("İşlem hazır; ayrıntıları onayını bekliyor.", "Action prepared; review and approve its details.") : goal.status === "Done" ? "The team finished. Manager's final report is ready." : goal.error || "The team run needs attention. Check task details and model routes.");
     }
   }
 

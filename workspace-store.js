@@ -1,3 +1,21 @@
+export function mergeRunStates(data, runRows, snapshotUpdatedAt) {
+  if (!data || !Array.isArray(runRows) || !runRows.length) return data;
+  const copy = JSON.parse(JSON.stringify(data));
+  copy.goals = Array.isArray(copy.goals) ? copy.goals : [];
+  copy.tasks = Array.isArray(copy.tasks) ? copy.tasks : [];
+  for (const row of [...runRows].reverse()) {
+    if (!row?.state || Date.parse(row.updated_at) <= Date.parse(snapshotUpdatedAt) || row.state.id !== row.run_id) continue;
+    const goal = row.state;
+    const index = copy.goals.findIndex(item => item.id === row.run_id);
+    if (index < 0) copy.goals.unshift(goal);
+    else copy.goals[index] = goal;
+    const taskIds = new Set((goal.tasks || []).map(task => task.id));
+    copy.tasks = copy.tasks.filter(task => !taskIds.has(task.id));
+    copy.tasks.unshift(...(goal.tasks || []));
+  }
+  return copy;
+}
+
 export function createWorkspaceStore(config, sdk = window.supabase) {
   if (!sdk || typeof sdk.createClient !== "function") {
     throw new Error("Supabase client could not be loaded.");
@@ -33,9 +51,21 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     if (!meta.length) return null;
     const ids = meta.map(row => row.id);
     const [docs, memberships] = await Promise.all([
-      unwrap(client.from("workspace_snapshots").select("workspace_id,data,revision").in("workspace_id", ids)),
+      unwrap(client.from("workspace_snapshots").select("workspace_id,data,revision,updated_at").in("workspace_id", ids)),
       unwrap(client.from("workspace_members").select("workspace_id,role").eq("user_id", auth.user.id))
     ]);
+    let runsByWorkspace = new Map();
+    try {
+      const runRows = await unwrap(client.from("workspace_runs").select("workspace_id,run_id,state,updated_at").in("workspace_id", ids).order("updated_at", { ascending: false }).limit(100));
+      runsByWorkspace = new Map();
+      for (const row of runRows) {
+        const rows = runsByWorkspace.get(row.workspace_id) || [];
+        rows.push(row);
+        runsByWorkspace.set(row.workspace_id, rows);
+      }
+    } catch (error) {
+      if (!(error?.code === "PGRST205" || error?.code === "42P01" || /could not find the table|relation .*workspace_runs/i.test(error.message || ""))) throw error;
+    }
     const docsById = new Map(docs.map(row => [row.workspace_id, row]));
     const rolesById = new Map(memberships.map(row => [row.workspace_id, row.role]));
     const legacyIdMap = Object.create(null);
@@ -50,7 +80,7 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
         ownerUserId: row.owner_user_id,
         legacyId: row.legacy_id,
         composioScopeId: row.composio_scope_id,
-        data: doc?.data || {}
+        data: mergeRunStates(doc?.data || {}, runsByWorkspace.get(row.id), doc?.updated_at || "1970-01-01T00:00:00.000Z")
       };
     });
     if (!workspaces.length) return null;
@@ -59,7 +89,7 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     storageMode = "workspace";
     return {
       data: { workspaces, activeWorkspaceId },
-      revision: Number(revisions[activeWorkspaceId]),
+      revision: Number(revisions[activeWorkspaceId]) || null,
       revisions: { ...revisions },
       legacyIdMap,
       activeWorkspaceId
@@ -176,6 +206,18 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
     },
     async revokeWorkspaceInvite(inviteId) {
       return unwrap(client.rpc("revoke_workspace_invite", { target_invite_id: inviteId }));
+    },
+    async claimWorkspaceRun(workspaceId, runId, state, leaseToken) {
+      return unwrap(client.rpc("claim_workspace_run", { target_workspace_id: workspaceId, target_run_id: runId, initial_state: state, supplied_lease_token: leaseToken }));
+    },
+    async checkpointWorkspaceRun(workspaceId, runId, leaseToken, eventKey, eventType, payload, state) {
+      return unwrap(client.rpc("checkpoint_workspace_run", { target_workspace_id: workspaceId, target_run_id: runId, supplied_lease_token: leaseToken, event_key_value: eventKey, event_type_value: eventType, event_payload: payload || {}, run_state: state }));
+    },
+    async renewWorkspaceRunLease(workspaceId, runId, leaseToken) {
+      return unwrap(client.rpc("renew_workspace_run_lease", { target_workspace_id: workspaceId, target_run_id: runId, supplied_lease_token: leaseToken }));
+    },
+    async releaseWorkspaceRun(workspaceId, runId, leaseToken, eventKey) {
+      return unwrap(client.rpc("release_workspace_run", { target_workspace_id: workspaceId, target_run_id: runId, supplied_lease_token: leaseToken, event_key_value: eventKey }));
     }
   };
 }
