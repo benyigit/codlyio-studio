@@ -13,6 +13,19 @@ export function parseTeamPlan(rawText, employees, id = crypto.randomUUID()) {
   return {summary:String(plan.summary||'').slice(0,1600),tasks};
 }
 export function unfinishedDependencies(task, tasks) { return (task.dependsOn || []).filter(id=>!tasks.some(t=>t.id===id && t.status==='Done')); }
+export function resolveWebsiteAuditTarget(task, goal) {
+  const taskIntent=String((task?.title||'')+' '+(task?.deliverable||'')).toLowerCase();
+  if(!/\b(website|webpage|web page|homepage|home page|landing page|site|seo|lighthouse)\b/.test(taskIntent)||!/\b(audit|qa|quality assurance|seo|denetim\w*|kontrol\w*|hata\w*|bug\w*|error\w*|issue\w*)\b/.test(taskIntent))return '';
+  const input=String((goal?.title||'')+' '+(task?.title||'')+' '+(task?.deliverable||''));
+  const match=input.match(/https?:\/\/[^\s<>"']+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d+)?(?:\/[^\s<>"']*)?/i);
+  if(!match)return '';
+  const value=match[0].replace(/[),.!?;:]+$/,'');
+  try{
+    const url=new URL(/^https?:\/\//i.test(value)?value:'https://'+value);
+    if(url.protocol!=='https:'||url.username||url.password||url.port&&url.port!=='443'||!url.hostname.includes('.')||/^[\d.]+$/.test(url.hostname))return '';
+    url.hash='';return url.toString();
+  }catch{return '';}
+}
 export function completedOutputs(state) {
   return (state.tasks||[]).filter(task=>task.status==='Done' && task.output);
 }

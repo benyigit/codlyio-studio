@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens } from '../team-plan.js';
+import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens,resolveWebsiteAuditTarget } from '../team-plan.js';
 import { recoverAsCopies } from '../workspace-recovery.js';
 const employees=[{id:'staff-1',name:'Ada',department:'Software Development'}];
 test('plan supports nine steps and preserves dependency order and actual assignees',()=>{
@@ -7,6 +7,13 @@ test('plan supports nine steps and preserves dependency order and actual assigne
  const plan=parseTeamPlan(JSON.stringify(input),employees,'test');assert.equal(plan.tasks.length,9);
  assert.equal(unfinishedDependencies(plan.tasks[1],plan.tasks).length,1);plan.tasks[0].status='Done';assert.equal(unfinishedDependencies(plan.tasks[1],plan.tasks).length,0);
  assert.equal(plan.tasks[0].assignee,'Ada');
+});
+test('site audit tasks resolve only explicit public HTTPS targets',()=>{
+ const goal={title:'Audit LonghornPrint.com for homepage issues'};
+ assert.equal(resolveWebsiteAuditTarget({title:'Run a website QA audit',deliverable:'Record findings'},goal),'https://longhornprint.com/');
+ assert.equal(resolveWebsiteAuditTarget({title:'Research the market',deliverable:'Compare competitors'},goal),'');
+ assert.equal(resolveWebsiteAuditTarget({title:'Audit the site',deliverable:'https://127.0.0.1/admin'},{title:'Check this site'}),'');
+ assert.equal(resolveWebsiteAuditTarget({title:'SEO audit',deliverable:'http://example.com'},{title:'Review landing page'}),'');
 });
 test('hallucinated employees, cyclic/forward dependencies and malformed plans fail',()=>{
  for(const task of [{title:'x',assigneeId:'unknown'},{title:'x',assigneeId:'staff-1',dependsOn:[1]}]) assert.throws(()=>parseTeamPlan(JSON.stringify({tasks:[task]}),employees));

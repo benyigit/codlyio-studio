@@ -36,7 +36,7 @@ Model anahtarları yalnızca açık sekmenin belleğindedir; hesabın snapshot'�
 
 ## Bu dilimde çalışanlar
 
-- Development sayfasında oturum doğrulamalı canlı site QA denetimi: HTTPS yanıt kodu, title, meta description, H1, viewport, dil ve görsel alt metni kontrolleri; her bulguda kaynak URL ve alım zamanı bulunur, JSON raporu indirilebilir
+- Development sayfasında ve Manager'ın açık web sitesi QA görevlerinde oturum doğrulamalı canlı denetim: HTTPS yanıt kodu, title, meta description, H1, viewport, dil ve görsel alt metni kontrolleri; her bulguda kaynak URL ve alım zamanı bulunur, rapor JSON indirilebilir
 - Three.js tabanlı 3D Office, çalışanların masa/kafe/toplantı alanlarına hareketi ve gerçek görev durumları
 - Manager modelinden JSON iş planı alma ve çalışanlara atama
 - Workspace onboarding profili, marka beyni, hedef pazar ve dil tercihlerini planlama, görev, DM ve toplantı model çağrılarına bağlama

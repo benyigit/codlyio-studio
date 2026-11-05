@@ -1,4 +1,4 @@
-import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens } from "./team-plan.js";
+import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens, resolveWebsiteAuditTarget } from "./team-plan.js";
 import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setDepartmentColors, setOffice3DVisible } from "./office3d.js";
 import { createWorkspaceStore } from "./workspace-store.js";
 import { createRuntimeClient } from "./runtime-client.js";
@@ -2051,7 +2051,7 @@ import { recoverAsCopies } from "./workspace-recovery.js";
     if (state.officeActivity && state.officeActivity.type === "meeting") { toast("End the team meeting before starting another goal."); return; }
     if (state.officeActivity && state.officeActivity.type === "coffee") finishOfficeActivity(state.officeActivity.id, true);
     if (!manager || !routeReady(manager)) { toast("Manager's model route is not available. Reconfigure it before running this team."); return; }
-    const missing = goal.tasks.filter(task => task.status !== "Done").map(task => employee(task.assigneeId)).filter(person => !person || !routeReady(person));
+    const missing = goal.tasks.filter(task => task.status !== "Done" && !resolveWebsiteAuditTarget(task, goal)).map(task => employee(task.assigneeId)).filter(person => !person || !routeReady(person));
     if (missing.length) { toast(ui("Plan başlamadan önce atanan tüm çalışanların modellerini ayarla.", "Configure all assigned employees before starting the plan.")); return; }
     const previousGoalStatus = goal.status;
     const previousApprovedAt = goal.approvedAt;
@@ -2080,7 +2080,8 @@ import { recoverAsCopies } from "./workspace-recovery.js";
           syncTask(task); persist(); continue;
         }
         const person = employee(task.assigneeId) || findEmployee(task.assignee);
-        if (!person || !routeReady(person)) {
+        const siteAuditUrl = resolveWebsiteAuditTarget(task, goal);
+        if (!person || !siteAuditUrl && !routeReady(person)) {
           task.status = "Needs attention";
           task.error = "Configure this employee's provider, model and API key before running the task.";
           syncTask(task);
@@ -2106,18 +2107,39 @@ import { recoverAsCopies } from "./workspace-recovery.js";
         const instructions = [person.instructions, "Skills: " + person.skills, "Task: " + task.title, "Expected deliverable: " + (task.deliverable || task.title)].filter(Boolean).join("\n\n");
         const userContent = "Overall outcome: " + goal.title + "\n\n" + instructions + (previousWork ? "\n\nCompleted teammate work:\n" + previousWork : "") + "\n\nReturn your text deliverable. Do not claim you used tools or changed external systems.";
         try {
-          if (task.useConnections) {
+          if (siteAuditUrl) {
+            const response = await apiRequest("/api/audit", { url: siteAuditUrl });
+            if (!isCurrent()) return;
+            const report = response.report;
+            task.evidence = report;
+            const counts = report.findings.reduce((total, finding) => { total[finding.severity] = (total[finding.severity] || 0) + 1; return total; }, {});
+            task.output = [
+              "Direct HTTPS HTML audit (automated checks only)",
+              "URL: " + report.url,
+              "Retrieved: " + report.observedAt,
+              "HTTP: " + report.status,
+              "Findings: " + report.findings.length + " total; " + (counts.error || 0) + " errors, " + (counts.warning || 0) + " warnings, " + (counts.pass || 0) + " passed.",
+              "",
+              ...report.findings.map(finding => "[" + finding.severity.toUpperCase() + "] " + finding.title + " — " + finding.evidence + " (" + finding.sourceUrl + ")"),
+              "",
+              "Scope: the received HTML only. Browser interactions, JavaScript-rendered content, authenticated pages, checkout and external links were not tested."
+            ].join("\n");
+            task.completedAt = new Date().toISOString();
+            task.status = "Done";
+            addActivity(person.name + " completed a sourced site audit: " + task.title, "work");
+          } else if (task.useConnections) {
             await prepareExternalTask(task, goal, person, previousWork);
             if (!isCurrent()) return;
             if (task.status !== "Done") break;
             continue;
+          } else {
+            const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Do not use tools or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
+            if (!isCurrent()) return;
+            task.output = result.text;
+            task.completedAt = new Date().toISOString();
+            task.status = "Done";
+            addActivity(person.name + " completed: " + task.title, "work");
           }
-          const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Do not use tools or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
-      if (!isCurrent()) return;
-          task.output = result.text;
-          task.completedAt = new Date().toISOString();
-          task.status = "Done";
-          addActivity(person.name + " completed: " + task.title, "work");
         } catch (error) {
       if (!isCurrent()) return;
           task.status = "Needs attention";
