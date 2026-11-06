@@ -26,12 +26,30 @@ export function resolveWebsiteAuditTarget(task, goal) {
     url.hash='';return url.toString();
   }catch{return '';}
 }
+export function resolveResearchTargets(task, goal) {
+  const intent=String((task?.title||'')+' '+(task?.deliverable||'')).toLowerCase();
+  if(!/\b(research|investigat\w*|compare|market study|source review|araştır\w*|incele\w*|karşılaştır\w*)\b/.test(intent))return [];
+  const input=String((goal?.title||'')+' '+(task?.title||'')+' '+(task?.deliverable||''));
+  const matches=input.match(/https?:\/\/[^\s<>"']+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d+)?(?:\/[^\s<>"']*)?/gi)||[];
+  const urls=[];
+  for(const match of matches){
+    const value=match.replace(/[),.!?;:]+$/,'');
+    try{
+      const url=new URL(/^https?:\/\//i.test(value)?value:'https://'+value);
+      if(url.protocol!=='https:'||url.username||url.password||url.port&&url.port!=='443'||!url.hostname.includes('.')||/^[\d.]+$/.test(url.hostname))continue;
+      url.hash='';const normalized=url.toString();if(!urls.includes(normalized))urls.push(normalized);
+      if(urls.length===3)break;
+    }catch{}
+  }
+  return urls;
+}
 export function completedOutputs(state) {
   return (state.tasks||[]).filter(task=>task.status==='Done' && task.output);
 }
 export function outputEvidenceKind(task) {
   const evidence=task?.evidence;
   if(evidence?.kind==='provider-receipt' && evidence.confirmed===true) return 'provider-receipt';
+  if(evidence?.kind==='source-synthesis' && Array.isArray(evidence.sources) && evidence.sources.length) return 'source-synthesis';
   if(evidence?.kind==='model-generated') return 'model-generated';
   if(evidence?.method==='Direct HTTPS HTML inspection' && typeof evidence.url==='string' && typeof evidence.observedAt==='string') return 'source-observation';
   return 'unverified';

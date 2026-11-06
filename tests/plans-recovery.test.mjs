@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens,resolveWebsiteAuditTarget,outputEvidenceKind } from '../team-plan.js';
+import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens,resolveWebsiteAuditTarget,resolveResearchTargets,outputEvidenceKind } from '../team-plan.js';
 import { recoverAsCopies } from '../workspace-recovery.js';
 const employees=[{id:'staff-1',name:'Ada',department:'Software Development'}];
 test('plan supports nine steps and preserves dependency order and actual assignees',()=>{
@@ -14,6 +14,12 @@ test('site audit tasks resolve only explicit public HTTPS targets',()=>{
  assert.equal(resolveWebsiteAuditTarget({title:'Research the market',deliverable:'Compare competitors'},goal),'');
  assert.equal(resolveWebsiteAuditTarget({title:'Audit the site',deliverable:'https://127.0.0.1/admin'},{title:'Check this site'}),'');
  assert.equal(resolveWebsiteAuditTarget({title:'SEO audit',deliverable:'http://example.com'},{title:'Review landing page'}),'');
+});
+test('research tasks resolve at most three explicit HTTPS source URLs',()=>{
+ const goal={title:'Compare public sources'};
+ assert.deepEqual(resolveResearchTargets({title:'Research competitors',deliverable:'Compare https://one.example and https://two.example plus https://three.example https://four.example'},goal),['https://one.example/','https://two.example/','https://three.example/']);
+ assert.deepEqual(resolveResearchTargets({title:'Draft a campaign',deliverable:'Use https://one.example'},goal),[]);
+ assert.deepEqual(resolveResearchTargets({title:'Research a site',deliverable:'Use http://one.example and https://127.0.0.1/private'},goal),[]);
 });
 test('hallucinated employees, cyclic/forward dependencies and malformed plans fail',()=>{
  for(const task of [{title:'x',assigneeId:'unknown'},{title:'x',assigneeId:'staff-1',dependsOn:[1]}]) assert.throws(()=>parseTeamPlan(JSON.stringify({tasks:[task]}),employees));
@@ -30,6 +36,7 @@ test('outputs use completed task data, token accounting supports all providers',
 });
 test('output provenance distinguishes source observations, model drafts, confirmed provider receipts and unknown sources',()=>{
  assert.equal(outputEvidenceKind({evidence:{method:'Direct HTTPS HTML inspection',url:'https://example.com/',observedAt:'2026-11-06T10:00:00Z'}}),'source-observation');
+ assert.equal(outputEvidenceKind({evidence:{kind:'source-synthesis',sources:[{url:'https://example.com/'}]}}),'source-synthesis');
  assert.equal(outputEvidenceKind({evidence:{kind:'model-generated',verified:false}}),'model-generated');
  assert.equal(outputEvidenceKind({evidence:{kind:'provider-receipt',confirmed:true}}),'provider-receipt');
  assert.equal(outputEvidenceKind({evidence:{kind:'provider-receipt',confirmed:false}}),'unverified');

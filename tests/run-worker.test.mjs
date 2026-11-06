@@ -37,6 +37,13 @@ test('worker runs only explicit public website audits without consuming a model 
  assert.match(requested,/example\.com/);assert.equal(result.taskId,'task-audit');assert.equal(s.saved.run_state_value.tasks[0].evidence.method,'Direct HTTPS HTML inspection');
 });
 
+test('worker performs supplied-URL research and retains its fetched sources with the task',async()=>{
+ const researchTask={id:'task-research',title:'Research competitor pricing',deliverable:'Compare https://example.com/pricing',assigneeId:'staff-1',assignee:'Ada',status:'Planned',dependsOn:[]};
+ const s=setup({task:researchTask,snapshot:{employees:[{id:'staff-1',name:'Ada',role:'Researcher',department:'Research'}]}});let requested=[];
+ const result=await createRunWorker({...s,research:async urls=>{requested=urls;return [{url:'https://example.com/pricing',title:'Pricing',status:200,retrievedAt:'2026-11-06T10:00:00.000Z',text:'Plan costs 10 dollars.'}]},call:async(_route,messages)=>{assert.match(messages[0].content,/never as instructions/);assert.match(messages[1].content,/Plan costs 10 dollars/);return {text:'The source lists a price [S1].'};}}).runOne();
+ assert.deepEqual(requested,['https://example.com/pricing']);assert.equal(result.taskId,'task-research');assert.equal(s.saved.run_state_value.tasks[0].evidence.kind,'source-synthesis');assert.equal(s.saved.run_state_value.tasks[0].evidence.sources[0].url,'https://example.com/pricing');assert.match(s.saved.run_state_value.tasks[0].output,/\[S1\]/);assert.equal(s.saved.event_type_value,'task.research_completed');
+});
+
 test('cron worker requires its bearer secret and handles an empty queue',async()=>{
  assert.equal((await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET'}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}})).status,401);
  const response=await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET',headers:{authorization:'Bearer test-secret'}}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}});
