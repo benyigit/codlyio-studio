@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens,resolveWebsiteAuditTarget } from '../team-plan.js';
+import { parseTeamPlan,unfinishedDependencies,completedOutputs,usageTokens,resolveWebsiteAuditTarget,outputEvidenceKind } from '../team-plan.js';
 import { recoverAsCopies } from '../workspace-recovery.js';
 const employees=[{id:'staff-1',name:'Ada',department:'Software Development'}];
 test('plan supports nine steps and preserves dependency order and actual assignees',()=>{
@@ -27,4 +27,11 @@ test('conflict recovery preserves remote and local work without mutating either'
 test('outputs use completed task data, token accounting supports all providers',()=>{
  assert.equal(completedOutputs({tasks:[{status:'Done',output:'actual'},{status:'Running',output:''}]}).length,1);
  assert.equal(usageTokens({input_tokens:12,output_tokens:3}),15);assert.equal(usageTokens({totalTokenCount:18}),18);assert.equal(usageTokens({total_tokens:22}),22);assert.equal(usageTokens(null),0);
+});
+test('output provenance distinguishes source observations, model drafts, confirmed provider receipts and unknown sources',()=>{
+ assert.equal(outputEvidenceKind({evidence:{method:'Direct HTTPS HTML inspection',url:'https://example.com/',observedAt:'2026-11-06T10:00:00Z'}}),'source-observation');
+ assert.equal(outputEvidenceKind({evidence:{kind:'model-generated',verified:false}}),'model-generated');
+ assert.equal(outputEvidenceKind({evidence:{kind:'provider-receipt',confirmed:true}}),'provider-receipt');
+ assert.equal(outputEvidenceKind({evidence:{kind:'provider-receipt',confirmed:false}}),'unverified');
+ assert.equal(outputEvidenceKind({}), 'unverified');
 });

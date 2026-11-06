@@ -11,8 +11,8 @@ function setup({task={id:'task-1',title:'Draft a report',assigneeId:'staff-1',as
 
 test('worker executes one safe text task and checkpoints its result for the next invocation',async()=>{
  const s=setup({snapshot:{employees:[{id:'staff-1',name:'Ada',role:'Researcher',department:'Research'}]}});let called=0;
- const result=await createRunWorker({...s,call:async(route,messages)=>{called++;assert.equal(route.apiKey,'provider-secret');assert.ok(route.signal instanceof AbortSignal);assert.match(messages[1].content,/Research the topic/);return {text:'Evidence-backed report'};}}).runOne();
- assert.equal(called,1);assert.equal(result.taskId,'task-1');assert.equal(s.saved.event_type_value,'task.completed');assert.equal(s.saved.run_state_value.tasks[0].status,'Done');assert.equal(s.saved.run_state_value.status,'Running');
+ const result=await createRunWorker({...s,call:async(route,messages)=>{called++;assert.equal(route.apiKey,'provider-secret');assert.ok(route.signal instanceof AbortSignal);assert.match(messages[0].content,/Never invent citations/);assert.match(messages[1].content,/Research the topic/);return {text:'Evidence-backed report'};}}).runOne();
+ assert.equal(called,1);assert.equal(result.taskId,'task-1');assert.equal(s.saved.event_type_value,'task.completed');assert.equal(s.saved.run_state_value.tasks[0].status,'Done');assert.equal(s.saved.run_state_value.tasks[0].evidence.kind,'model-generated');assert.equal(s.saved.run_state_value.tasks[0].evidence.verified,false);assert.equal(s.saved.run_state_value.status,'Running');
 });
 
 test('worker executes a prerequisite before a task that appears earlier in the plan',async()=>{

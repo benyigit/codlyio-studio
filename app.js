@@ -1,4 +1,4 @@
-import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens, resolveWebsiteAuditTarget } from "./team-plan.js";
+import { parseTeamPlan, unfinishedDependencies, completedOutputs, usageTokens, resolveWebsiteAuditTarget, outputEvidenceKind } from "./team-plan.js";
 import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setDepartmentColors, setOffice3DVisible } from "./office3d.js";
 import { createWorkspaceStore } from "./workspace-store.js";
 import { createRuntimeClient } from "./runtime-client.js";
@@ -1201,7 +1201,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   }
 
   function renderProjects() {
-    return '<div class="page">' + pageHeader("Projects", "Goals are grouped here. Persistent project memory and artifact storage are planned for a later slice.") + (state.goals.length ? '<div class="card-grid">' + state.goals.map(function (goal) { return '<article class="card"><p class="eyebrow">PROJECT · ' + new Date(goal.createdAt).toLocaleDateString(studioLocale()) + '</p><h3>' + esc(goal.title) + '</h3><p>' + (Array.isArray(goal.tasks) ? goal.tasks.length : 0) + ' planned tasks · ' + esc(goal.status) + '</p><div class="card-meta"><span class="online-dot"></span> Goal workspace</div></article>'; }).join("") + '</div>' : '<div class="empty-state"><strong>No projects yet</strong>A project is created when the Manager plans a goal.</div>') + '</div>';
+    return '<div class="page">' + pageHeader("Projects", ui("Her Yönetici planı bir proje olarak saklanır; görev çıktıları ve kaynak kanıtları ilgili projeye bağlıdır.", "Each Manager plan is stored as a project; task outputs and source evidence stay attached to that project.")) + (state.goals.length ? '<div class="card-grid">' + state.goals.map(function (goal) { return '<article class="card"><p class="eyebrow">PROJECT · ' + new Date(goal.createdAt).toLocaleDateString(studioLocale()) + '</p><h3>' + esc(goal.title) + '</h3><p>' + (Array.isArray(goal.tasks) ? goal.tasks.length : 0) + ' planned tasks · ' + esc(goal.status) + '</p><div class="card-meta"><span class="online-dot"></span> Goal workspace</div></article>'; }).join("") + '</div>' : '<div class="empty-state"><strong>No projects yet</strong>A project is created when the Manager plans a goal.</div>') + '</div>';
   }
 
   function renderDevelopment() {
@@ -1249,7 +1249,14 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
 
   function renderOutputLibrary(contentOnly) {
     const outputs = completedOutputs(state).filter(task => !contentOnly || ["Content", "Design", "Growth & Marketing", "Ads"].includes(task.department));
-    const cards = outputs.map(task => '<article class="card"><p class="eyebrow">' + esc(task.assignee) + ' · ' + esc(task.department) + '</p><h3>' + esc(task.title) + '</h3><p>' + esc(task.output.slice(0, 220)) + '</p><div class="team-plan-actions"><button class="button" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Aç", "Open") + '</button><button class="button" data-action="download-output" data-task="' + esc(task.id) + '">' + ui("İndir", "Download") + '</button></div></article>').join("");
+    const cards = outputs.map(task => {
+      const goal = state.goals.find(item => item.id === task.goalId || item.tasks?.some(child => child.id === task.id));
+      const kind = outputEvidenceKind(task);
+      const evidenceLabel = kind === "source-observation" ? ui("Kaynak gözlemi · herkese açık HTML", "Source observation · public HTML") : kind === "provider-receipt" ? ui("Sağlayıcı sonucu doğrulandı", "Provider result confirmed") : kind === "model-generated" ? ui("AI çıktısı · bağımsız doğrulanmadı", "AI output · not independently verified") : ui("Kaynağı doğrulanmadı", "Source not verified");
+      const sourceHref = kind === "source-observation" ? safeAuditHref(task.evidence.url) : '';
+      const source = sourceHref ? '<a class="output-evidence-source" href="' + sourceHref + '" target="_blank" rel="noopener noreferrer">' + esc(task.evidence.url) + '</a>' : '';
+      return '<article class="card"><p class="eyebrow">' + esc(goal?.title || ui("Proje", "Project")) + ' · ' + esc(task.assignee) + ' · ' + esc(task.department) + '</p><h3>' + esc(task.title) + '</h3><p class="output-evidence output-evidence--' + kind + '">' + evidenceLabel + (task.evidence?.observedAt ? ' · ' + esc(new Date(task.evidence.observedAt).toLocaleString(studioLocale())) : '') + '</p>' + source + '<p>' + esc(task.output.slice(0, 220)) + '</p><div class="team-plan-actions"><button class="button" data-action="view-task" data-task="' + esc(task.id) + '">' + ui("Aç", "Open") + '</button><button class="button" data-action="download-output" data-task="' + esc(task.id) + '">' + ui("İndir", "Download") + '</button></div></article>';
+    }).join("");
     return '<div class="page">' + pageHeader(contentOnly ? "Content" : "Artifacts", ui("Tamamlanan görevlerin gerçek çıktıları. Dosyaları açabilir veya indirebilirsin.", "Actual deliverables from completed tasks. Open or download each result.")) + (cards ? '<div class="card-grid">' + cards + '</div>' : '<div class="empty-state">' + ui("Henüz tamamlanmış çıktı yok. Yönetici planını çalıştırarak başla.", "No completed outputs yet. Start by running a Manager plan.") + '</div>') + '</div>';
   }
 
@@ -1473,7 +1480,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         return { role: item.role, content: item.content };
       });
       const response = await apiRequest("/api/chat", { employeeId: person.id, messages: [
-        { role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Reply as this employee in a direct internal chat. Be helpful, concise, and honest about what you have or have not done. Do not claim external actions or tool use. Standing instructions: " + (person.instructions || "None") + "\n\n" + workspaceModelContext() },
+        { role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Reply as this employee in a direct internal chat. Be helpful, concise, and honest about what you have or have not done. Separate evidence actually supplied in the conversation from your reasoning and unverified suggestions. Never invent a source, citation, website visit, or external action. Do not claim tool use. Standing instructions: " + (person.instructions || "None") + "\n\n" + workspaceModelContext() },
         ...history
       ] });
       if (!isCurrent()) return;
@@ -1878,7 +1885,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       return { id: person.id, name: person.name, role: person.role, department: person.department, skills: person.skills };
     });
     const useConnections = Boolean(state.useConnections);
-    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 3 to 12 concrete tasks. Include research, product, design, implementation and review only when relevant. Use the workspace language. Each task has dependsOn: an array of earlier 1-based step numbers, or [] for independent work. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. " + (useConnections ? "The user enabled connected app actions: set useConnections:true for requested app operations and false for text deliverables. Every app action will be separately previewed and approved. Do not substitute instructions for requested operations. " : "Plan text deliverables only; set useConnections:false for every task. ") + 'Return only valid JSON in this shape: {"summary":"short plan summary","tasks":[{"title":"task title","assigneeId":"staff-1","deliverable":"expected result","dependsOn":[],"useConnections":false}]}. Team: ' + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
+    const system = "You are the Manager of a small AI employee team. Turn the user's outcome into a practical plan with 3 to 12 concrete tasks. Include research, product, design, implementation and review only when relevant. Use the workspace language. Each task has dependsOn: an array of earlier 1-based step numbers, or [] for independent work. Assign every task to one of the exact employee IDs or names listed below. Do not claim you executed anything. When planning research, request source URLs and retrieval times, and separate observed facts from analysis and unverified suggestions. Never invent citations or claim a page was checked unless an audit tool returns evidence. " + (useConnections ? "The user enabled connected app actions: set useConnections:true for requested app operations and false for text deliverables. Every app action will be separately previewed and approved. Do not substitute instructions for requested operations. " : "Plan text deliverables only; set useConnections:false for every task. ") + 'Return only valid JSON in this shape: {"summary":"short plan summary","tasks":[{"title":"task title","assigneeId":"staff-1","deliverable":"expected result","dependsOn":[],"useConnections":false}]}. Team: ' + JSON.stringify(employees) + "\n\n" + workspaceModelContext();
     try {
       const result = await apiRequest("/api/chat", { employeeId: manager.id, messages: [{ role: "system", content: system }, { role: "user", content: clean }] });
       if (!isCurrent()) return;
@@ -2212,10 +2219,11 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
             if (task.status !== "Done") break;
             continue;
           } else {
-            const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Do not use tools or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
+            const result = await apiRequest("/api/chat", { employeeId: person.id, messages: [{ role: "system", content: "You are " + person.name + ", a " + person.role + " in " + person.department + ". Work only on the assigned text task. Distinguish supplied source evidence from your reasoning and unverified suggestions. Never invent citations or claim external actions.\n\n" + workspaceModelContext() }, { role: "user", content: userContent }] });
             if (!isCurrent()) return;
             task.output = result.text;
             task.completedAt = new Date().toISOString();
+            task.evidence = { kind: "model-generated", verified: false, observedAt: task.completedAt };
             task.status = "Done";
             addActivity(person.name + " completed: " + task.title, "work");
           }
@@ -2243,7 +2251,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         render();
         const work = goal.tasks.map(function (task) { return "Task: " + task.title + "\nEmployee: " + task.assignee + "\nDeliverable:\n" + task.output; }).join("\n\n---\n\n");
         const review = await apiRequest("/api/chat", { employeeId: manager.id, messages: [
-          { role: "system", content: "You are the Manager. Review the employee deliverables against the user's outcome. Give a concise final report, note gaps honestly, and only claim external actions supported by confirmed tool receipts in the deliverables.\n\n" + workspaceModelContext() },
+          { role: "system", content: "You are the Manager. Review the employee deliverables against the user's outcome. Give a concise final report, note gaps honestly, and only claim external actions supported by confirmed tool receipts in the deliverables. Clearly separate source-backed observations, model reasoning, and unverified suggestions. Never add citations not present in the task evidence.\n\n" + workspaceModelContext() },
           { role: "user", content: "Outcome: " + goal.title + "\n\nEmployee deliverables:\n" + work }
         ] });
       if (!isCurrent()) return;

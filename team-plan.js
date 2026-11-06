@@ -29,6 +29,13 @@ export function resolveWebsiteAuditTarget(task, goal) {
 export function completedOutputs(state) {
   return (state.tasks||[]).filter(task=>task.status==='Done' && task.output);
 }
+export function outputEvidenceKind(task) {
+  const evidence=task?.evidence;
+  if(evidence?.kind==='provider-receipt' && evidence.confirmed===true) return 'provider-receipt';
+  if(evidence?.kind==='model-generated') return 'model-generated';
+  if(evidence?.method==='Direct HTTPS HTML inspection' && typeof evidence.url==='string' && typeof evidence.observedAt==='string') return 'source-observation';
+  return 'unverified';
+}
 export function usageTokens(usage) {
   return Number(usage?.total_tokens ?? usage?.totalTokenCount ?? (Number(usage?.input_tokens||0)+Number(usage?.output_tokens||0))) || 0;
 }
