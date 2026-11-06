@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div class="shell">
+    <div class="shell hidden">
       <aside class="sidebar">
         <div class="brand"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""><span>Codlyio Studio</span></div>
         <nav id="side-nav" aria-label="Ana menü">
@@ -73,6 +73,7 @@
     <div id="modal-root"></div>
     <div id="auth-screen" class="auth-screen hidden"></div>
     <div id="workspace-onboarding" class="auth-screen hidden"></div>
+    <div class="boot-screen" aria-hidden="true"><img class="brand-logo" src="/brand-mark.png?v=2" alt=""></div>
     <script src="/i18n.js"></script>
     <script src="/node_modules/@supabase/supabase-js/dist/umd/supabase.js"></script>
     <script type="module" src="/app.js"></script>

@@ -739,8 +739,8 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   async function initializeWorkspace() {
     let config;
     try { config = await apiRequest("/api/config"); }
-    catch (error) { return; }
-    if (!config.supabaseUrl || !config.supabasePublishableKey) return;
+    catch (error) { hideAuthScreen(); return; }
+    if (!config.supabaseUrl || !config.supabasePublishableKey) { hideAuthScreen(); return; }
     try {
       workspaceStore = createWorkspaceStore({ url: config.supabaseUrl, publishableKey: config.supabasePublishableKey });
       const session = await workspaceStore.getSession();
@@ -771,6 +771,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       else showAuthScreen();
     } catch (error) {
       workspaceStore = null;
+      hideAuthScreen();
       console.error("Workspace setup failed:", error);
       toast("Shared workspace could not be initialized. The local workspace is still available.");
     }
