@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +14,7 @@ const staticFiles = [
   "runtime-client.js",
   "team-plan.js",
   "workspace-recovery.js",
+  "workspace-permissions.js",
   "styles.css",
   "landing.css",
   "legal.css",
@@ -54,5 +55,16 @@ await cp(
   resolve(output, "vendor/supabase.js")
 );
 await cp(resolve(root, "node_modules/three/build"), resolve(output, "vendor/three"), { recursive: true });
+
+// Fail the build when a shipped module imports a sibling file that was not copied.
+const missing = [];
+for (const file of staticFiles.filter(name => name.endsWith(".js"))) {
+  const source = await readFile(resolve(output, file), "utf8");
+  for (const match of source.matchAll(/(?:from|import)\s*\(?\s*["'](\.\/[^"']+)["']/g)) {
+    try { await access(resolve(output, dirname(file), match[1])); }
+    catch { missing.push(`${file} -> ${match[1]}`); }
+  }
+}
+if (missing.length) throw new Error(`Static build is missing imported modules:\n${missing.join("\n")}`);
 
 console.log(`Vercel static site built in ${output}`);
