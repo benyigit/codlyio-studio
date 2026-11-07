@@ -165,7 +165,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         selectedEmployee: "",
         employeeProfileTab: "overview",
         teamListOpen: false,
-        managerPanelOpen: true,
+        managerPanelOpen: !(typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches),
         managerTab: "manager",
         approvalTab: "Waiting",
         taskTab: "Goals",
@@ -200,7 +200,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
         employees: seedEmployees(), goals: [], tasks: [], workflows: [], activity: [], meetings: [], directMessages: {}, settings: {}, workspaceProfile: null,
         workspaces: [{ id: "workspace-default", name: "Codlyio Studio", data: {} }], activeWorkspaceId: "workspace-default", workspaceMenuOpen: false,
         currentPage: "office", selectedEmployee: "", employeeProfileTab: "overview", managerTab: "manager", approvalTab: "Waiting",
-        teamListOpen: false, managerPanelOpen: true,
+        teamListOpen: false, managerPanelOpen: !(typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches),
         taskTab: "Goals", taskFilter: "All", settingsTab: "General", integrationCategory: "Popular",
         integrationSearch: "", calendarDate: new Date(), calendarMode: "Month", showNames: false,
         reduceMotion: false, mapScale: 1.1, mapRotate: 0, emergency: false,
@@ -1155,7 +1155,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       '<button type="button" data-action="rotate-map" aria-label="Rotate the office" title="Rotate the office"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button>' +
       '<button type="button" data-action="fit-map" aria-label="Fit the office to the screen" title="Fit the office to the screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>' +
       '<button type="button" data-action="team-toggle" aria-label="Show every name" title="Show every name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button></div>';
-    return '<div class="office-view' + (state.managerPanelOpen ? "" : " office-view--manager-collapsed") + '"><section class="office-stage">' + overview + '<div class="office-map-wrap"><div id="office-3d" class="office-3d" aria-label="Interactive 3D office"></div><div id="office-hover-card" class="office-hover-card hidden" role="tooltip"></div></div>' + renderTeamCard() + '<div class="scene-hint">Drag to move · Right-drag to rotate · Scroll to zoom</div>' + officeTools + activityBar + '<div class="office-dock">' + sceneActions + panelReopen + '</div><div class="office-options"><label><input type="checkbox" data-option="showNames" ' + (state.showNames ? "checked" : "") + '> Show every name</label><label><input type="checkbox" data-option="reduceMotion" ' + (state.reduceMotion ? "checked" : "") + '> Reduce motion</label></div>' + empty + '</section>' + panel + '</div>';
+    return '<div class="office-view' + (state.managerPanelOpen ? "" : " office-view--manager-collapsed") + '"><section class="office-stage">' + overview + '<div class="office-map-wrap"><div id="office-3d" class="office-3d" aria-label="Interactive 3D office"></div><div id="office-hover-card" class="office-hover-card hidden" role="tooltip"></div></div>' + renderTeamCard() + '<div class="scene-hint">Drag to move · Right-drag to rotate · Scroll to zoom</div><div class="scene-hint scene-hint--touch">Drag to move · Pinch to zoom</div>' + officeTools + activityBar + '<div class="office-dock">' + sceneActions + panelReopen + '</div><div class="office-options"><label><input type="checkbox" data-option="showNames" ' + (state.showNames ? "checked" : "") + '> Show every name</label><label><input type="checkbox" data-option="reduceMotion" ' + (state.reduceMotion ? "checked" : "") + '> Reduce motion</label></div>' + empty + '</section>' + panel + '</div>';
   }
 
   function renderManagerPage() {

@@ -631,30 +631,56 @@ function setupInteraction() {
     return node ? state.workers.get(node.userData.employeeId) : null;
   };
   const updateHover = (event) => {
+    // Touch has no hover; a lingering card would cover the scene after a tap.
+    if (event.pointerType === "touch") return;
     const worker = workerAt(event);
     state.hovered = worker?.person.id || "";
     canvas.style.cursor = down ? "grabbing" : worker ? "pointer" : "grab";
     if (state.onHover) state.onHover(worker?.person || null, event, canvas.getBoundingClientRect());
   };
+  // Every active pointer is tracked so a second finger pinches instead of hijacking the drag.
+  const pointers = new Map();
+  let pinch = null;
+  const pinchGeometry = () => {
+    const [a, b] = Array.from(pointers.values());
+    return { distance: Math.hypot(b.x - a.x, b.y - a.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("pointerdown", (event) => {
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* Synthetic or already-released pointers cannot be captured. */ }
+    canvas.focus({ preventScroll: true });
+    canvas.classList.add("dragging");
+    if (pointers.size >= 2) {
+      pinch = pinchGeometry();
+      down = null;
+      dragged = true;
+      if (state.onHover) state.onHover(null, event, canvas.getBoundingClientRect());
+      return;
+    }
     const orbit = event.button === 2 || event.shiftKey;
     down = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, orbit, azimuth: state.dragAzimuth, polar: state.polar };
     dragged = false;
-    canvas.setPointerCapture(event.pointerId);
-    canvas.focus({ preventScroll: true });
-    canvas.classList.add("dragging");
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && pointers.size >= 2) {
+      const next = pinchGeometry();
+      panBy(next.x - pinch.x, next.y - pinch.y, canvas.clientWidth);
+      zoomAt(next.distance / pinch.distance, next.x, next.y);
+      pinch = next;
+      return;
+    }
     if (!down) {
       updateHover(event);
       return;
     }
     const dx = event.clientX - down.x;
     const dy = event.clientY - down.y;
-    if (Math.abs(dx) + Math.abs(dy) > 5) dragged = true;
+    // Fingers wobble more than a mouse, so taps get a slightly larger dead zone.
+    if (Math.abs(dx) + Math.abs(dy) > (event.pointerType === "touch" ? 10 : 5)) dragged = true;
     if (!dragged) { updateHover(event); return; }
-    if (state.onHover) state.onHover(null, event, canvas.getBoundingClientRect());
+    if (state.onHover && event.pointerType !== "touch") state.onHover(null, event, canvas.getBoundingClientRect());
     canvas.style.cursor = "grabbing";
     if (down.orbit) {
       state.dragAzimuth = down.azimuth + dx * 0.008;
@@ -665,8 +691,18 @@ function setupInteraction() {
     down.lastY = event.clientY;
   });
   const release = (event) => {
+    pointers.delete(event.pointerId);
+    if (pinch) {
+      if (pointers.size >= 2) { pinch = pinchGeometry(); return; }
+      pinch = null;
+      // The finger left behind keeps panning from where it is, without counting as a tap.
+      const [rest] = Array.from(pointers.values());
+      if (rest) down = { x: rest.x, y: rest.y, lastX: rest.x, lastY: rest.y, orbit: false, azimuth: state.dragAzimuth, polar: state.polar };
+      else canvas.classList.remove("dragging");
+      return;
+    }
     if (!down) return;
-    if (!dragged && event.button !== 2) {
+    if (event.type === "pointerup" && !dragged && event.button !== 2) {
       const selected = workerAt(event)?.person.id;
       if (selected && state.onSelect) state.onSelect(selected);
     }
@@ -676,6 +712,7 @@ function setupInteraction() {
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
   canvas.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "touch") return;
     state.hovered = "";
     if (state.onHover) state.onHover(null, event, canvas.getBoundingClientRect());
   });

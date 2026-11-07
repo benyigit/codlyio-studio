@@ -1390,3 +1390,65 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
 .auth-card .auth-brand { flex: 0 0 auto; height: auto; margin-bottom: 26px; }
 .auth-card .auth-brand .brand-logo, .onboarding-card .onboarding-brand .brand-logo { width: 54px; height: 54px; }
 :root.light-theme .auth-screen::before { background: repeating-linear-gradient(135deg, rgba(32,35,48,.13) 0 1px, transparent 1px 26px); }
+
+/* Touch hint: the mouse hint stays on pointer devices, the gesture hint on touch screens. */
+.scene-hint--touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .scene-hint:not(.scene-hint--touch) { display: none; }
+  .scene-hint--touch { display: block; }
+  .nav-tooltip { display: none !important; }
+  .nav-item:hover { transform: none; }
+  .mgr-hint, .composer-hint { display: none; }
+}
+
+/* Phone layout: the rail becomes a bottom tab bar and office overlays stack instead of colliding.
+   Selectors carry :root so they outrank the light-theme layer. */
+@media (max-width: 760px) {
+  :root .shell { height: 100vh; height: 100dvh; }
+  :root .sidebar { top: auto; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; flex-direction: row; align-items: center; width: auto; height: 58px; padding: 6px; transform: none; border-radius: 18px; }
+  :root .sidebar .brand, :root .sidebar-foot { display: none; }
+  :root #side-nav { flex-direction: row; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+  :root .nav-label { flex: 0 0 1px; width: 1px; height: 22px; margin: 0 4px; }
+  :root .nav-item { flex: 0 0 44px; width: 44px; height: 44px; scroll-snap-align: center; }
+  :root .nav-item.active::before { top: auto; right: auto; bottom: -3px; left: 50%; width: 16px; height: 3px; transform: translateX(-50%); }
+  :root .nav-icon, :root .nav-icon svg { width: 20px; height: 20px; flex-basis: 20px; }
+  :root .view { padding-right: 0; padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+
+  :root .topbar { gap: 6px; padding: 0 10px; }
+  :root .workspace-switch-name { max-width: 42vw; }
+  :root .topbar-actions { gap: 6px; }
+  :root .stop-button { width: 34px; height: 34px; justify-content: center; padding: 0; font-size: 0; }
+  :root .stop-button span { display: none; }
+  :root .icon-button, :root .user-avatar { width: 34px; height: 34px; }
+
+  :root .page { padding: 18px 14px 28px; }
+  :root .page h1 { font-size: 24px; line-height: 1.15; overflow-wrap: anywhere; }
+  :root .button { min-height: 40px; }
+  :root .search-input, :root input, :root select, :root textarea { font-size: 16px; }
+
+  :root .office-view, :root .office-view.office-view--manager-collapsed { height: 100%; min-height: 0; overflow: hidden; }
+  :root .office-stage { height: 100%; min-height: 0; border-bottom: 0; }
+  :root .office-map-wrap { inset: 0; }
+  :root .office-3d { border-radius: 0; }
+  :root .office-summary { top: 10px; right: 10px; left: 10px; min-width: 0; gap: 5px; padding: 9px 12px; }
+  :root .office-summary h1 { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+  :root .summary-meta { overflow: hidden; white-space: nowrap; }
+  :root .summary-meta .separator:last-of-type, :root .summary-meta .credits-link { display: none; }
+  :root .scene-hint { top: 80px; right: 152px; left: 12px; line-height: 1.35; }
+  :root .team-card { top: 76px; right: 10px; width: 134px; max-height: 46%; }
+  :root .office-tools { bottom: 12px; left: 10px; }
+  :root .office-tools button { width: 38px; height: 38px; }
+  :root .office-tools button svg { width: 16px; height: 16px; }
+  :root .office-options, :root .quiet-banner { display: none; }
+  :root .office-dock { right: 10px; bottom: 12px; max-width: calc(100% - 74px); flex-wrap: wrap; justify-content: flex-end; }
+  :root .office-dock .office-scene-actions .button, :root .office-dock .office-panel-reopen { height: 38px; min-height: 38px; padding: 0 12px; font-size: 12px; }
+  :root .office-live-activity { bottom: 62px; max-width: calc(100% - 20px); }
+  :root .filter-row, :root .integration-filters { flex-wrap: nowrap; margin-right: -14px; padding-right: 14px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  :root .filter-row::-webkit-scrollbar, :root .integration-filters::-webkit-scrollbar { display: none; }
+  :root .filter-chip { flex: 0 0 auto; min-height: 34px; padding: 0 14px; font-size: 12px; white-space: nowrap; }
+  :root .button.small { min-height: 36px; font-size: 12px; }
+  :root .composer-hint, :root .field-help, :root .metric-label, :root .integration-category, :root .studio-status, :root .emp-dept { font-size: 11px; }
+  :root .modal-backdrop { z-index: 45; padding: 12px; }
+  :root .modal { max-height: calc(100dvh - 24px); padding: 18px 16px; }
+  :root .manager-panel { right: 0; bottom: 0; left: 0; width: 100%; height: min(86%, 680px); min-height: 0; border-right: 0; border-bottom: 0; border-left: 0; border-radius: 20px 20px 0 0; }
+}
