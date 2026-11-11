@@ -1,11 +1,11 @@
 import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildMarketing } from "./marketing/render.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const output = resolve(root, "dist");
 const staticFiles = [
-  "index.html",
   "office.html",
   "app.js",
   "office3d.js",
@@ -17,6 +17,8 @@ const staticFiles = [
   "workspace-permissions.js",
   "styles.css",
   "landing.css",
+  "landing.js",
+  "landing-data.js",
   "legal.css",
   "legal.js",
   "theme.js",
@@ -25,7 +27,11 @@ const staticFiles = [
   "terms.html",
   "cookies.html",
   "brand-mark.png",
-  "favicon.svg"
+  "favicon.svg",
+  "favicon.ico",
+  "apple-touch-icon.png",
+  "site.webmanifest",
+  "robots.txt"
 ];
 
 await rm(output, { recursive: true, force: true });
@@ -35,6 +41,7 @@ for (const file of staticFiles) {
   await cp(resolve(root, file), resolve(output, file));
 }
 await cp(resolve(root, "assets"), resolve(output, "assets"), { recursive: true });
+await buildMarketing(output);
 
 const officePath = resolve(output, "office.html");
 const officeHtml = (await readFile(officePath, "utf8")).replace(

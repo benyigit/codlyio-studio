@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { marketingPages, renderSitemap } from './marketing/render.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const HOST = "127.0.0.1";
@@ -26,6 +27,7 @@ try {
 const SUPABASE_URL = String(process.env.CODLY_SUPABASE_URL || "").trim();
 const SUPABASE_PUBLISHABLE_KEY = String(process.env.CODLY_SUPABASE_PUBLISHABLE_KEY || "").trim();
 const MAX_BODY = 1024 * 1024;
+const marketing = marketingPages();
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -34,7 +36,12 @@ const mimeTypes = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
-  ".ico": "image/x-icon"
+  ".ico": "image/x-icon",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
+  ".xml": "application/xml; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8"
 };
 
 function sendJson(response, status, data) {
@@ -80,6 +87,17 @@ function validateLocalRequest(request, response) {
 }
 
 async function serveStatic(pathname, response) {
+  if (pathname === '/sitemap.xml') {
+    response.writeHead(200, {'content-type':'application/xml; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff'});
+    response.end(renderSitemap());
+    return;
+  }
+  const route = pathname === '/index.html' ? '/' : pathname.replace(/\/$/, '') || '/';
+  if (marketing.has(route)) {
+    response.writeHead(200, {'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff'});
+    response.end(marketing.get(route));
+    return;
+  }
   const requested = pathname === "/"
     ? "/index.html"
     : pathname === "/office" || pathname === "/office/"

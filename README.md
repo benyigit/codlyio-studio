@@ -21,7 +21,7 @@ Codlyio Studio, yapay zekâ çalışanlarını tek bir çalışma alanında orga
 - **Call meeting** ile konu ve katılımcıları seçin. Manager'a “toplantı ayarla” yazmak da 3D toplantıyı başlatır.
 - Toplantı masasında Manager ile birlikte en fazla 6 ekip çalışanı yer alır; model rotası tanımlı çalışanlar sırayla katkı verir.
 
-`index.html` dosyasını doğrudan açmak yeterli değildir; model istekleri aynı yerel sunucudaki API'ye gider.
+Ana site şablonu `marketing/render.mjs`, yazılar `marketing/journal.mjs`, etkileşimli örnekler `landing-data.js` içindedir. `npm run build`, Türkçe ve İngilizce HTML sayfalarını ve sitemap'i `dist/` içine üretir. `npm start` aynı sayfaları yerelde `/`, `/en` ve `/journal/...` adreslerinde sunar. HTML dosyalarını doğrudan açmak yerine yerel sunucuyu kullan; Studio model istekleri aynı sunucudaki API'ye gider.
 3D sahne güncel bir WebGL destekli tarayıcı gerektirir.
 
 ## Vercel dağıtımı
