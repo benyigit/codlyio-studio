@@ -1445,3 +1445,153 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
   :root .modal { max-height: calc(100dvh - 24px); padding: 18px 16px; }
   :root .manager-panel { right: 0; bottom: 0; left: 0; width: 100%; height: min(86%, 680px); min-height: 0; border-right: 0; border-bottom: 0; border-left: 0; border-radius: 20px 20px 0 0; }
 }
+
+/* ── Office v3: full-bleed floor, header bar, roster and brief desk ───────────
+   Selectors start with :root .office-view so they outrank earlier office rules,
+   including the light-theme layer and the phone block above. */
+:root .office-view {
+  --o-surface: rgba(22,22,22,.94); --o-solid: #161616; --o-line: #2c2c2c; --o-soft: #1e1e1e; --o-hover: #232323;
+  --o-text: #ecebe6; --o-muted: #8f8e89; --o-faint: #63625e; --o-accent: #2b2b2b; --o-accent-text: #f2f1ec; --o-shadow: 0 12px 34px rgba(0,0,0,.35);
+}
+:root.light-theme .office-view {
+  --o-surface: rgba(255,255,255,.95); --o-solid: #fff; --o-line: #e3e5eb; --o-soft: #f5f6f8; --o-hover: #f0f1f4;
+  --o-text: #1c1e26; --o-muted: #6c7180; --o-faint: #a0a4b0; --o-accent: #1c1e26; --o-accent-text: #fff; --o-shadow: 0 12px 34px rgba(31,39,61,.12);
+}
+/* The cream floor runs edge to edge, under the tab bar too. */
+.view:has(> .office-view) { padding-bottom: 0; }
+:root .office-view, :root .office-view.office-view--manager-collapsed { height: 100%; min-height: 0; }
+:root .office-view .office-stage { height: 100%; border: 0; background: #eeebe4; }
+:root .office-view .office-map-wrap { inset: 0; }
+:root .office-view .office-3d { border-radius: 0; }
+:root .office-view .office-summary, :root .office-view .team-card, :root .office-view .office-options, :root .office-view .quiet-banner { display: none; }
+
+/* Header bar */
+:root .office-view .office-hud { position: absolute; z-index: 6; top: 16px; left: 16px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); padding: 7px; border: 1px solid var(--o-line); border-radius: 16px; background: var(--o-surface); box-shadow: var(--o-shadow); backdrop-filter: blur(14px); color: var(--o-text); filter: none; }
+:root .office-view .office-hud-id { display: flex; min-width: 0; align-items: center; gap: 10px; padding-right: 6px; }
+:root .office-view .office-hud-mark { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; overflow: hidden; border-radius: 11px; background: var(--o-accent); color: var(--o-accent-text); font: 600 15px var(--serif); }
+:root .office-view .office-hud-mark img { width: 100%; height: 100%; object-fit: cover; }
+:root .office-view .office-hud-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+:root .office-view .office-hud-copy h1 { margin: 0; overflow: hidden; color: var(--o-text); font: 500 16px/1.15 var(--serif); letter-spacing: -.2px; text-overflow: ellipsis; white-space: nowrap; }
+:root .office-view .office-hud-copy > span { overflow: hidden; color: var(--o-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+:root .office-view .office-hud-rule { flex: 0 0 1px; width: 1px; height: 26px; background: var(--o-line); }
+:root .office-view .office-hud-team { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; height: 36px; padding: 0 10px 0 6px; border: 0; border-radius: 11px; background: transparent; color: var(--o-text); font-size: 12px; cursor: pointer; }
+:root .office-view .office-hud-team:hover, :root .office-view .office-hud-team[aria-expanded="true"] { background: var(--o-hover); }
+:root .office-view .office-hud-team b { color: var(--o-muted); font-weight: 500; }
+:root .office-view .office-hud-team svg, :root .office-view .office-hud-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:root .office-view .office-hud-team[aria-expanded="true"] svg { transform: rotate(180deg); }
+:root .office-view .office-hud-faces { display: flex; }
+:root .office-view .office-hud-faces i { display: grid; width: 22px; height: 22px; margin-left: -6px; place-items: center; border: 2px solid var(--o-solid); border-radius: 50%; background: var(--department-color, #888); color: #fff; font-size: 9px; font-style: normal; font-weight: 700; }
+:root .office-view .office-hud-faces i:first-child { margin-left: 0; }
+:root .office-view .office-hud-link { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border: 0; border-radius: 11px; background: transparent; color: var(--o-muted); cursor: pointer; }
+:root .office-view .office-hud-link:hover { background: var(--o-hover); color: var(--o-text); }
+
+/* Team roster drops down from the header bar */
+:root .office-view .office-roster { position: absolute; z-index: 6; top: 78px; left: 16px; display: flex; flex-direction: column; width: 320px; max-height: calc(100% - 248px); overflow: hidden; border: 1px solid var(--o-line); border-radius: 16px; background: var(--o-surface); box-shadow: var(--o-shadow); backdrop-filter: blur(14px); color: var(--o-text); animation: roster-in .14s ease-out; }
+@keyframes roster-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+:root .office-view .office-roster-list { overflow: auto; padding: 6px; }
+:root .office-view .roster-person { display: grid; width: 100%; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+:root .office-view .roster-person:hover { background: var(--o-hover); }
+:root .office-view .roster-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--department-color, #888); }
+:root .office-view .roster-copy { display: flex; min-width: 0; flex-direction: column; }
+:root .office-view .roster-copy strong { font-size: 12.5px; font-weight: 600; }
+:root .office-view .roster-copy span { overflow: hidden; color: var(--o-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+:root .office-view .roster-state { color: var(--o-faint); font-size: 11px; white-space: nowrap; }
+:root .office-view .roster-state.busy { color: #3f9d6d; }
+:root .office-view .office-roster-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 14px; border-top: 1px solid var(--o-line); color: var(--o-muted); font-size: 11.5px; }
+:root .office-view .office-roster-foot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+:root .office-view .office-roster-foot input { accent-color: var(--o-accent); }
+
+/* Map controls and hint sit bottom-left, above the tab bar */
+:root .office-view .office-tools { top: auto; bottom: 92px; left: 16px; flex-direction: row; gap: 2px; padding: 4px; border: 1px solid var(--o-line); border-radius: 13px; background: var(--o-surface); box-shadow: var(--o-shadow); filter: none; }
+:root .office-view .office-tools button { width: 34px; height: 34px; border-radius: 9px; color: var(--o-muted); }
+:root .office-view .office-tools button:hover { background: var(--o-hover); color: var(--o-text); }
+:root .office-view .scene-hint { top: auto; right: auto; bottom: 140px; left: 20px; color: #8a857b; font-size: 11px; filter: none; }
+:root .office-view .office-live-activity { top: 16px; bottom: auto; }
+:root .office-view .office-dock { right: 16px; bottom: 92px; }
+:root .office-view:not(.office-view--manager-collapsed) .office-dock { right: 424px; }
+:root .office-view .office-dock .office-scene-actions .button, :root .office-view .office-dock .office-panel-reopen { height: 38px; min-height: 38px; padding: 0 14px; border: 1px solid var(--o-line); border-radius: 12px; background: var(--o-surface); color: var(--o-text); font-size: 12px; box-shadow: var(--o-shadow); }
+:root .office-view .office-dock .office-panel-reopen { display: inline-flex; align-items: center; gap: 8px; border-color: var(--o-accent); background: var(--o-accent); color: var(--o-accent-text); font-weight: 600; }
+:root .office-view .office-panel-reopen svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+
+/* Brief desk (Manager panel) */
+:root .office-view .manager-panel.desk { top: 16px; right: 16px; bottom: 92px; left: auto; display: flex; flex-direction: column; width: 392px; height: auto; min-height: 0; max-width: calc(100% - 32px); padding: 0; border: 1px solid var(--o-line); border-radius: 20px; background: var(--o-solid); box-shadow: var(--o-shadow); color: var(--o-text); filter: none; }
+:root .office-view .desk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 12px 18px; }
+:root .office-view .desk-id { display: flex; min-width: 0; align-items: center; gap: 11px; }
+:root .office-view .desk-avatar { position: relative; display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; border-radius: 50%; background: var(--o-accent); color: var(--o-accent-text); font: 600 15px var(--serif); }
+:root .office-view .desk-avatar i { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border: 2px solid var(--o-solid); border-radius: 50%; background: #4caf7d; }
+:root .office-view .desk-avatar i.busy { background: #e0a43a; }
+:root .office-view .desk-id-copy { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+:root .office-view .desk-id-copy strong { font-size: 14px; font-weight: 600; }
+:root .office-view .desk-id-copy span { color: var(--o-muted); font-size: 11.5px; }
+:root .office-view .desk-close { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--o-muted); cursor: pointer; }
+:root .office-view .desk-close:hover { background: var(--o-hover); color: var(--o-text); }
+:root .office-view .desk-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+:root .office-view .desk-tabs { display: flex; gap: 18px; padding: 0 18px; border-bottom: 1px solid var(--o-line); }
+:root .office-view .desk-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0; border: 0; background: transparent; color: var(--o-muted); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+:root .office-view .desk-tabs button.active { color: var(--o-text); }
+:root .office-view .desk-tabs button.active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--o-text); content: ""; }
+:root .office-view .desk-count { min-width: 18px; padding: 1px 5px; border-radius: 99px; background: var(--o-soft); color: var(--o-muted); font-size: 10px; text-align: center; }
+:root .office-view .desk-body { flex: 1; min-height: 0; overflow: auto; padding: 20px 18px 16px; }
+:root .office-view .desk-intro h2 { margin: 0 0 8px; color: var(--o-text); font: 400 25px/1.15 var(--serif); letter-spacing: -.4px; }
+:root .office-view .desk-intro p { margin: 0; color: var(--o-muted); font-size: 12.5px; line-height: 1.55; }
+:root .office-view .desk-templates { margin-top: 22px; }
+:root .office-view .desk-label { display: block; margin-bottom: 4px; color: var(--o-faint); font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+:root .office-view .desk-templates ol { margin: 0; padding: 0; list-style: none; }
+:root .office-view .desk-templates li + li { border-top: 1px solid var(--o-line); }
+:root .office-view .desk-template { display: grid; width: 100%; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px 8px 12px 2px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+:root .office-view .desk-template:hover { background: var(--o-soft); }
+:root .office-view .desk-template-num { color: var(--o-faint); font: 12px var(--serif); font-variant-numeric: tabular-nums; text-align: center; }
+:root .office-view .desk-template-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+:root .office-view .desk-template-copy strong { font-size: 13px; font-weight: 600; }
+:root .office-view .desk-template-copy span { overflow: hidden; color: var(--o-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+:root .office-view .desk-template-use { padding: 4px 9px; border: 1px solid var(--o-line); border-radius: 99px; color: var(--o-muted); font-size: 11px; opacity: 0; transition: opacity .12s ease; }
+:root .office-view .desk-template:hover .desk-template-use, :root .office-view .desk-template:focus-visible .desk-template-use { opacity: 1; }
+:root .office-view .desk-feed { margin: 0; padding: 0; list-style: none; }
+:root .office-view .desk-feed li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 12px; padding-bottom: 16px; }
+:root .office-view .desk-feed li::before { position: absolute; top: 12px; bottom: 0; left: 5px; width: 1px; background: var(--o-line); content: ""; }
+:root .office-view .desk-feed li:last-child::before { display: none; }
+:root .office-view .desk-feed-dot { width: 11px; height: 11px; margin-top: 3px; border: 2px solid var(--o-solid); border-radius: 50%; background: var(--o-faint); box-shadow: 0 0 0 1px var(--o-line); }
+:root .office-view .desk-feed p { margin: 0; color: var(--o-text); font-size: 12.5px; line-height: 1.45; }
+:root .office-view .desk-feed time { color: var(--o-faint); font-size: 11px; }
+:root .office-view .desk-empty, :root .office-view .desk-working { display: flex; flex-direction: column; gap: 6px; padding: 28px 4px; color: var(--o-muted); font-size: 12.5px; line-height: 1.5; }
+:root .office-view .desk-empty strong, :root .office-view .desk-working strong { color: var(--o-text); font: 400 19px var(--serif); }
+:root .office-view .desk-working-bar { position: relative; height: 3px; margin-bottom: 10px; overflow: hidden; border-radius: 3px; background: var(--o-soft); }
+:root .office-view .desk-working-bar i { position: absolute; inset: 0 60% 0 0; border-radius: 3px; background: var(--o-text); animation: desk-working 1.3s ease-in-out infinite; }
+@keyframes desk-working { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+:root .office-view .desk-composer { flex: 0 0 auto; margin: 0; padding: 12px; border-top: 1px solid var(--o-line); background: var(--o-solid); border-radius: 0 0 20px 20px; }
+:root .office-view .desk-composer textarea { display: block; width: 100%; min-height: 76px; max-height: 180px; padding: 12px 14px; border: 1px solid var(--o-line); border-radius: 14px; background: var(--o-soft); color: var(--o-text); font: inherit; font-size: 13px; line-height: 1.5; resize: none; outline: none; }
+:root .office-view .desk-composer textarea:focus { border-color: var(--o-muted); background: var(--o-solid); }
+:root .office-view .desk-composer textarea::placeholder { color: var(--o-faint); }
+:root .office-view .desk-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+:root .office-view .desk-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--o-muted); font-size: 12px; cursor: pointer; }
+:root .office-view .desk-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+:root .office-view .desk-toggle-track { position: relative; width: 30px; height: 18px; border-radius: 99px; background: var(--o-line); transition: background .15s ease; }
+:root .office-view .desk-toggle-track::after { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--o-solid); box-shadow: 0 1px 2px rgba(0,0,0,.25); content: ""; transition: transform .15s ease; }
+:root .office-view .desk-toggle.on .desk-toggle-track { background: #3f9d6d; }
+:root .office-view .desk-toggle.on .desk-toggle-track::after { transform: translateX(12px); }
+:root .office-view .desk-toggle input:focus-visible + .desk-toggle-track { outline: 2px solid var(--o-muted); outline-offset: 2px; }
+:root .office-view .desk-send { display: inline-flex; flex: 0 0 auto; width: auto; min-width: 0; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--o-accent); color: var(--o-accent-text); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+:root .office-view .desk-send svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root .office-view .desk-send:disabled { background: var(--o-soft); color: var(--o-faint); cursor: default; }
+:root .office-view .desk-body .team-conversation { margin-bottom: 16px; }
+
+@media (max-width: 1100px) {
+  :root .office-view .manager-panel.desk { width: 360px; }
+  :root .office-view:not(.office-view--manager-collapsed) .office-dock { right: 392px; }
+  :root .office-view:not(.office-view--manager-collapsed) .office-hud-team { display: none; }
+}
+@media (max-width: 760px) {
+  :root .office-view .office-hud { top: 10px; right: 10px; left: 10px; }
+  :root .office-view .office-hud-id { flex: 1; }
+  :root .office-view .office-hud-team { padding: 0 8px; }
+  :root .office-view .office-hud-faces, :root .office-view .office-hud-link, :root .office-view .office-hud-rule { display: none; }
+  :root .office-view:not(.office-view--manager-collapsed) .office-hud-team { display: inline-flex; }
+  :root .office-view .office-roster { top: 74px; right: 10px; left: 10px; width: auto; max-height: calc(100% - 170px); }
+  :root .office-view .office-tools { bottom: calc(80px + env(safe-area-inset-bottom)); left: 10px; }
+  :root .office-view .office-tools button { width: 38px; height: 38px; }
+  :root .office-view .scene-hint { right: 170px; bottom: calc(134px + env(safe-area-inset-bottom)); left: 12px; }
+  :root .office-view .office-dock, :root .office-view:not(.office-view--manager-collapsed) .office-dock { right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: 150px; flex-direction: column; align-items: flex-end; }
+  :root .office-view .office-dock .office-scene-actions { flex-direction: column; align-items: flex-end; }
+  :root .office-view .manager-panel.desk { top: auto; right: 8px; bottom: calc(74px + env(safe-area-inset-bottom)); left: 8px; width: auto; max-width: none; height: min(76%, 640px); border-radius: 20px; }
+  :root .office-view .desk-template-use { display: none; }
+}
