@@ -105,6 +105,7 @@
     ["Content", "İçerik"], ["Calendar", "Takvim"], ["Campaigns", "Kampanyalar"], ["Analytics", "Analizler"], ["TEAM", "EKİP"],
     ["Employees", "Çalışanlar"], ["Departments", "Departmanlar"], ["AUTOMATION", "OTOMASYON"], ["Workflows", "İş akışları"],
     ["WORKSPACE", "ÇALIŞMA ALANI"], ["Integrations", "Entegrasyonlar"], ["Usage", "Kullanım"], ["Settings", "Ayarlar"],
+    ["HQ", "Merkez"], ["Brief", "Brifing"], ["Worklist", "İş listesi"], ["Portfolio", "Portföy"], ["Workshop", "Atölye"], ["Deliverables", "Teslimler"], ["Sign-offs", "Onay masası"], ["Feed", "Akış"], ["Posts", "Yayınlar"], ["Agenda", "Ajanda"], ["Promotion", "Tanıtım"], ["Insights", "Raporlar"], ["Crew", "Ekip"], ["Units", "Birimler"], ["Routines", "Rutinler"], ["Connections", "Bağlantılar"], ["Spend", "Tüketim"], ["Preferences", "Tercihler"],
     ["Connecting to local runtime…", "Yerel runtime’a bağlanıyor…"], ["Connecting…", "Bağlanıyor…"], ["Stop all", "Tümünü durdur"],
     ["This workspace changed on another device. Reload this page to load the latest version.", "Bu çalışma alanı başka bir cihazda değiştirildi. En güncel sürümü yüklemek için sayfayı yenile."],
     ["Output", "Çıktı"], ["Run team", "Ekibi çalıştır"], ["Nothing has happened yet. The activity stream will appear here when the team starts work.", "Henüz bir etkinlik yok. Ekip çalışmaya başladığında etkinlik akışı burada görünür."],
