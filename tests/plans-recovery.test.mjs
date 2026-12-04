@@ -42,3 +42,13 @@ test('output provenance distinguishes source observations, model drafts, confirm
  assert.equal(outputEvidenceKind({evidence:{kind:'provider-receipt',confirmed:false}}),'unverified');
  assert.equal(outputEvidenceKind({}), 'unverified');
 });
+
+test('typed tasks and Turkish saved plans share a capability, with per-step URL overrides', () => {
+ const goal={title:"LonghornPrint.com'u incele"};
+ assert.equal(resolveWebsiteAuditTarget({title:'Web sitesindeki hataları kontrol et'},goal),'https://longhornprint.com/');
+ assert.equal(resolveWebsiteAuditTarget({title:'Run a website QA audit',capability:'text'},goal),'https://longhornprint.com/');
+ assert.deepEqual(resolveResearchTargets({title:'Fiyatlar',capability:'source-research',sourceUrls:['https://other.example/prices']},goal),['https://other.example/prices']);
+ const plan=parseTeamPlan(JSON.stringify({tasks:[{title:'Fiyatlar',capability:'source-research',searchQuery:'US banner printing companies',assigneeId:'staff-1'}]}),employees);
+ assert.equal(plan.tasks[0].capability,'source-research');
+ assert.equal(plan.tasks[0].searchQuery,'US banner printing companies');
+});

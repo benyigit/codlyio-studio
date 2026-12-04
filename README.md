@@ -37,9 +37,19 @@ Bir çalışana model bağlamak için çalışan profilinde **Yapılandırma** s
 
 Bulut anahtarları sunucuda AES-256-GCM ile şifrelenir. `CODLY_MODEL_KEY_ENCRYPTION_KEY` için 32 rastgele baytın 64 karakterlik hex karşılığını yalnızca sunucu ortamında saklayın. Şifreleme anahtarının değişmesi mevcut kayıtların yeniden şifrelenmesini gerektirir. Oturum açıkken çalışan model bağlantıları, Supabase’in kullanıcıya ve çalışma alanına göre yetkilendirdiği veritabanı işlevlerini kullanabilir.
 
-Tarayıcıdan bağımsız metin görevleri Supabase `workspace_background_jobs` kuyruğuna yazılır. Vercel `waitUntil` her çalışan adımından sonra sıradaki worker isteğini başlatır; iş tarayıcı kapansa da sürer ve her adım `workspace_runs` tablosuna kaydedilir. `CRON_SECRET` (worker isteklerini imzalayan rastgele bearer sırrı), `CODLY_SUPABASE_SECRET_KEY`, `CODLY_MODEL_KEY_ENCRYPTION_KEY` ve `20261106230000_background_run_queue.sql` migration'ı olmadan özellik sağlık yanıtında kapalı görünür. `CODLY_APP_URL` isteğe bağlıdır (varsayılan `https://studio.codlyio.com`). Rastgele sırlar için `openssl rand -hex 32` kullanılabilir; üretim değerlerini yalnızca Vercel server-side environment variables'a ekleyin. Bağlı uygulama yazma adımları arka plan kuyruğuna alınmaz; Studio'daki etkileşimli akışta kalır ve kullanıcı onayı ister. Bütçe sınırı açıksa kesin sağlayıcı maliyeti doğrulanamadığından metin adımları durur. Model hataları güvenli biçimde “Needs attention” durumuna alınır.
+Sunucuda metin üretimi, kaynak araştırması ve HTML denetimi Supabase `workspace_background_jobs` kuyruğundan yürütülür. Her adım `workspace_runs` tablosuna kaydedilir. Studio'da **İş akışları** bölümünde sahip veya yönetici bir taslak oluşturup **Zamanlamayı başlat** ile etkinleştirebilir. Bunun için Yöneticiye kayıtlı bir bulut modeli gerekir. Günlük ve haftalık saatler seçilen saat diliminde hesaplanır. Sonuç, iş akışının son çalışma bağlantısından açılır. Acil durdurma etkin zamanlamaları duraklatır.
+
+Codlyio üretim dağıtımında `CODLY_QUEUE_DISPATCH=database` kullanılır. Supabase'de `pg_cron` ve `pg_net`, tarih sıralı migration'lar ve Studio'da `CODLY_SUPABASE_URL`, `CODLY_SUPABASE_PUBLISHABLE_KEY`, `CODLY_MODEL_KEY_ENCRYPTION_KEY` gerekir. SQL gönderim adresi `https://studio.codlyio.com/api/worker` olarak tanımlıdır. Farklı bir dağıtım kendi worker adresini kullanmalıdır. Veritabanı tek kullanımlık biletle worker'ı uyandırır. Dakikalık kurtarma işi bekleyen kuyruğu denetler. Kesintide kullanıcı, tamamlanan adımları koruyarak işi sürdürebilir. Eski Vercel `waitUntil` yolu için hizmet anahtarı ve `CRON_SECRET` gerekir. Yerel modeller, Chrome denetimi ve bağlı uygulama onayları açık Studio oturumunda yürütülür.
 
 `/api/audit`, Development sayfasındaki site QA denetimini sağlar. Oturum ve çalışma alanı üyeliği doğrulanır; yalnızca standart porttaki herkese açık HTTPS hostname'leri alınır. DNS yanıtları özel/yerel IP'lere karşı kontrol edilir ve istek doğrulanan genel IP'ye sabitlenir; her yönlendirme yeniden doğrulanır. İstek 12 saniyede ve gövde 1.5 MB'ta kesilir. Bu, alınan HTML'nin teknik kontrolüdür; tarayıcı etkileşim testi, giriş arkasındaki sayfalar ve ödeme akışı doğrulaması değildir.
+
+## Yönetici, kaynak araştırması ve tarayıcı denetimi
+
+Yönetici yeni planları bağlı modeli olan çalışanlara dağıtır. Yalnızca Yönetici bağlıysa adımları kendisi üstlenir. Kullanıcı plandaki görevleri ve sorumluları görüp çalıştırmayı onaylar. Görev türü, planla birlikte saklanır.
+
+Kaynak araştırması bir ile üç herkese açık HTTPS sayfasını okuyup kaynak ve alım zamanıyla raporlar. Adres verilmeden web araması yapılabilmesi için sunucuda `BRAVE_SEARCH_API_KEY` tanımlanır. Plan, aratılacak ifadeyi gösterir. Arama kullanılamıyorsa adım kaynağı bekler. Kullanıcı **Kaynak adresleri** ile bağlantı ekleyip **Kalan adımları çalıştır** düğmesiyle devam edebilir.
+
+Yerel Studio'da `npm start` çalıştırıp **Geliştirme → Chrome’da açılışı denetle** seçeneğini kullanın. Studio aynı cihazdaki Chrome/Chromium'u geçici, yalıtılmış bir oturumda açar. Kurulum özel bir konumdaysa `CODLY_CHROME_EXECUTABLE` ile çalıştırılabilir dosyanın yolunu verin. Tarayıcı sadece ilk sayfayı, aynı kökenden gelen sınırlı JS ve CSS dosyalarını yükler. Sonuç başlık, görünür metin, H1, bağlantı, düğme, form sayıları ve yükleme sırasında gözlenen JavaScript hatalarını içerir. Ödeme, giriş ve form gönderimi isteyen adımlarda kullanıcı, gerçekleştirdiği testin sonucunu kaydeder. Bu gözlemler çıktıda ayrıca etiketlenir.
 
 ## Bu dilimde çalışanlar
 
@@ -61,7 +71,7 @@ Tarayıcıdan bağımsız metin görevleri Supabase `workspace_background_jobs` 
 
 1. Supabase projesi oluşturun.
 2. Authentication → URL Configuration bölümünde Site URL'yi `http://127.0.0.1:4321` yapın ve `http://127.0.0.1:4321/office` adresini Additional Redirect URLs listesine ekleyin. Üretim alan adını yayınlama aşamasında ekleyin.
-3. Migration dosyalarını tarih sırasıyla uygulayın: `20261016000000_workspace_snapshots.sql`, `20261102012555_external_actions.sql`, `20261105194202_workspace_memberships.sql`, `20261105194310_workspace_run_ledger.sql`, ardından `20261105194330_workspace_member_management.sql`. Üyelik migration'ı eski hesap snapshot tablosunu `private` şemasında saklar, her eski çalışma alanını ayrı tenant olarak taşır ve üyelik/davet RLS kurallarını açar. Run ledger migration'ı run snapshot/event tablosu ile 90 saniyelik yenilenebilir çalışma kilidini ekler. Üye yönetimi migration'ı bekleyen davetleri listeleme/iptal etme, üye çıkarma ve süresi dolmuş daveti yeniden oluşturma yetkisini ekler. Canlı Supabase projesine bu migration'lar henüz uygulanmadıysa bu özellikler kullanılamaz; mevcut sürüm eski tek kullanıcılı tabloya güvenli uyumluluk modu ile bağlanır.
+3. Hedef Supabase projesine `supabase/migrations/` altındaki uygulanmamış SQL dosyalarını zaman damgası sırasıyla uygulayın. Dosyalar üyelik ve davetleri, çalışma kilitlerini, yetki denetimli çalışma alanı kayıtlarını, şifreli model rotalarını, arka plan işlerini, zamanlayıcıyı ve bütçe kayıtlarını kurar. Stripe kullanımı için ek ayarlar aşağıdadır.
 4. Proje URL'sini ve **publishable key** değerini `.env.local` dosyasına yazın. Sunucu bu dosyayı başlangıçta okur; dosya Git tarafından yok sayılır. Bunlar tarayıcı uygulamasına sunulmak üzere tasarlanmış istemci ayarlarıdır:
 
    `.env.local`:
@@ -74,24 +84,28 @@ Tarayıcıdan bağımsız metin görevleri Supabase `workspace_background_jobs` 
    Ardından `npm start` çalıştırın. İşletim sistemi ortam değişkenleri varsa `.env.local` değerlerinden önce gelir. `service_role` veya başka bir gizli sunucu anahtarını bu değişkenlere koymayın. Anahtarları kaynak koda eklemeyin.
 5. Sayfayı yenileyip hesap oluşturun veya giriş yapın. İlk girişte bu tarayıcıdaki mevcut Office kaydı hesabın workspace'ine aktarılır; başka cihazda aynı hesapla girince bulut snapshot'ı yüklenir.
 
-Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve çakışmada yerel taslağı kullanıcıya özel kurtarma kaydında korur. “İki sürümü de koruyarak eşitle” eylemi uzaktaki veriyi korur, farklı yerel değişiklikleri yeni kurtarılan çalışma alanına kopyalar. Model sağlayıcı anahtarları eşitlenmez; açık sekmede yeniden tanımlanır. Workspace menüsündeki **Invite teammate** daveti belirli bir e-posta adresine bağlar; davet yedi gün geçerlidir, tek sefer kabul edilir ve katılan kullanıcı yalnızca üye olduğu alanı görebilir. Sahip `admin` veya `member`, yöneticiler yalnızca `member` davet edebilir. Davet alıcısının aynı e-posta ile hesap açıp e-postasını doğrulaması gerekir.
+Eşitlenen kayıtta çalışan adları, model/endpoint tercihleri, görevler, hedefler, DM geçmişi ve workspace ayarları bulunur. Açık hesaplarda gelen değişiklikler Supabase Realtime ile ekrana yansır; sürüm numarası eski bir cihazın yeni veriyi sessizce ezmesini önler ve çakışmada yerel taslağı kullanıcıya özel kurtarma kaydında korur. “İki sürümü de koruyarak eşitle” eylemi uzaktaki veriyi korur, farklı yerel değişiklikleri yeni kurtarılan çalışma alanına kopyalar. Bulut model anahtarları şifreli sunucu kasasından kullanılır. Yerel model token’ı yeni sekmede tekrar girilir. Workspace menüsündeki **Invite teammate** daveti belirli bir e-posta adresine bağlar; davet yedi gün geçerlidir, tek sefer kabul edilir ve katılan kullanıcı yalnızca üye olduğu alanı görebilir. Sahip `admin` veya `member`, yöneticiler yalnızca `member` davet edebilir. Davet alıcısının aynı e-posta ile hesap açıp e-postasını doğrulaması gerekir.
 
 Depolama için `workspace-store.js` arayüzü kullanılır; Supabase erişimi bu adapter içinde tutulur. Workspace verisi PostgreSQL `jsonb` snapshot'ında saklanır. Hetzner'a geçerken aynı tabloyu PostgreSQL üzerinde taşıyıp adapter'ı oturum doğrulayan kendi API'nize yönlendirebiliriz. Geliştirme sunucusu yalnızca localhost üzerinde dinler; canlı runtime Vercel API işlevlerinde çalışır.
 
 ## Veri ve güvenlik sınırı
 
-- API key değerleri yalnızca sekmenin belleğinde bulunur; kalıcı tarayıcı depolaması ve workspace snapshot'ına yazılmaz. Oturumdan çıkınca temizlenir. Çalışma alanları ve kullanıcılar aynı anahtar belleğini paylaşmaz.
+- Bulut sağlayıcı anahtarları sunucudaki şifreli kasada, kimlik doğrulamalı yerel model token’ları sekme belleğinde tutulur. Model anahtarları çalışma alanı snapshot’ına yazılmaz.
 - Supabase etkin değilse provider/model/endpoint ayarları, görev kayıtları ve DM geçmişleri tarayıcının `localStorage` alanında kalır. Supabase etkinse hassas anahtar alanları çıkarılmış workspace snapshot'ı kullanıcı hesabına eşitlenir; localStorage çevrimdışı önbellek görevi görür.
 - Bulut provider seçildiğinde görev prompt'u, çalışan talimatları ve önceki ekip çıktıları seçilen provider'a gönderilir. İstek oturumu doğrulayan runtime üzerinden sağlayıcıya gider.
 - Ollama/LM Studio seçildiğinde istek girilen model sunucusuna gider.
-- Yerel model runtime API'si `127.0.0.1` üzerinde dinler; canlı model runtime Vercel'dedir. Kalıcı şifreli anahtar kasası, ekip üyeliği/davetleri ve Hetzner dağıtımı henüz yoktur.
+- Yerel model runtime’ı varsayılan olarak `127.0.0.1` üzerinde dinler. Üretim model çağrıları Vercel üzerinden doğrulanmış sağlayıcıya gider. Hesaplar çalışma alanına üyelik ve davet üzerinden erişir.
 - Node runtime'ı ana bilgisayar üzerinde çalıştırın. Sandbox, dosya sistemi aracı ve shell aracı henüz yoktur. OAuth bağlantıları aşağıdaki Composio yapılandırmasıyla açılır; dış araçlar aşağıdaki onay akışıyla çalışır.
 
-## Henüz uygulanmayan ürün kapsamı
+## Kullanım, bütçe ve ürün kapsamı
 
-macOS/Windows paketleri, kalıcı şifreli anahtar kasası, eşzamanlı ajanlar, onaysız otomasyon, izole kod çalıştırma, büyük dosyalar için nesne deposu, sunucuda kalıcı zamanlayıcı ve parasal maliyet muhasebesi henüz yoktur. Ekip üyeliği kodu ve migration dosyası hazırdır; canlı davet akışının açılması için `20261105194202_workspace_memberships.sql` migration'ı hedef Supabase projesine uygulanmalıdır. İş akışları zamanlama taslağıdır; kapalı tarayıcıda çalışmaz. Composio anahtarı olmadan dış hesap bağlantısı yapılamaz.
+İçerik ekranında görev çıktısından yayın taslağı oluşturabilir, kampanya ile ilişkilendirebilir ve yerel saatle takvime ekleyebilirsiniz. Facebook için uygun sağlayıcı aracı ileri tarihli yayın kabul edebilir. Diğer kanallarda planlanan saat geldiğinde bağlı hesap üzerinden yayın işlemini hazırlayıp onaylayın. Yayın ve rapor sonuçları sağlayıcıdan alınan kayıtlara dayanır. Kullanılabilir araçlar hesaba, izinlere ve sağlayıcıya bağlıdır.
 
-Plan onayı gerçek hedefleri başlatır. Çıktılar tamamlanan görevlerden listelenir ve indirilebilir. Kullanım başarılı sağlayıcı yanıtlarındaki token sayılarını gösterir; başarısız isteklerin sağlayıcıda maliyeti olabilir. USD sınırları kaydedilir; kesin maliyet doğrulanamadığı için herhangi bir parasal sınır varken model istekleri hem istemcide hem sunucuda engellenir. Sınırsız kullanım için bütçe alanlarını boş bırakın.
+Yerel masaüstü/mobil paketler, yalıtılmış depoda kod derleme ve büyük dosyalar için nesne deposu geliştirme kapsamındadır.
+
+Sahip veya yönetici günlük, haftalık ve işlem başına USD sınırı ayarlayabilir. Sınırlı çalışma alanlarında doğrudan OpenAI üzerinden desteklenen GPT-5.5, GPT-5.4 mini ve GPT-5.4 nano için giriş tokenları sayılır, çıkış üst sınırı veritabanında ayrılır ve uygun sağlayıcı yanıtıyla tutar güncellenir. Belirsiz sonuçta ayrılan tutar hesaba katılmaya devam eder. Cihazdaki yerel çıkarım ayrıca çalışır. Maliyeti sınırlandırılamayan diğer ücretli modeller, bağlı uygulama işlemleri ve otomatik web araması sınır etkinken bekler. Araştırmaya kendi URL'lerinizi verebilirsiniz. Kullanım ekranındaki ücretler desteklenen model fiyatlarına göre hesaplanır. Sağlayıcı faturası ayrı kaynaktır.
+
+Üretim model çağrıları için `20261204023220_workspace_model_budgets.sql` uygulanmalı, sunucuda `CODLY_BUDGET_RPC_SECRET` tanımlanmalı ve bu değerin küçük harfli SHA-256 hex özeti `private.model_budget_runtime(singleton, secret_hash)` tablosunda `singleton = true` satırına kaydedilmelidir. Aynı gizli değerin aslına yalnızca sunucu erişmelidir.
 
 ## Composio kurulumu
 
@@ -99,7 +113,7 @@ Vercel Studio projesinin Production ortamına yalnızca sunucuda kullanılan `CO
 
 `supabase/migrations/20261102012555_external_actions.sql` migrasyonunu uygulayın. İşlem kayıtları Supabase RLS ile kullanıcıya özeldir; API ayrıca çalışma alanı sahipliğini doğrular. Her müşterinin Composio kimliği sunucuda Supabase kullanıcı kimliği + çalışma alanından türetilir. Müşteriler Codlyio sahibinin bağlantılarını kullanmaz; Entegrasyonlar bölümünden kendi hesaplarına OAuth izni verir. OAuth token'ları istemciye dönmez.
 
-Desteklenen uygulamalar Composio'nun yönetilen bağlantı akışını kullanır. Kendi OAuth uygulamanız veya özel yapılandırma gerekiyorsa isteğe bağlı `COMPOSIO_AUTH_CONFIGS` JSON eşlemesi ekleyin: `{"Gmail":"ac_...","GitHub":"ac_..."}`. Uygulama sağlayıcısının izin/onay şartları ayrıca geçerlidir. Meta Ads (`metaads`) yönetilen OAuth sağlamaz; `COMPOSIO_AUTH_CONFIGS` içinde `"Meta Ads"` yapılandırması gerekir. Pinterest Composio'nun yönetilen OAuth bağlantısını kullanır. TikTok araçları mevcuttur fakat Composio yönetilen OAuth sunmaz; kendi TikTok geliştirici uygulamanızı ve TikTok auth config'ini `COMPOSIO_AUTH_CONFIGS` içine eklemeniz gerekir. TikTok herkese açık içerik yayınlama, TikTok'un kendi uygulama denetimine/iznine bağlı olabilir. Bluesky ve Tumblr, 5 Kasım 2026 tarihinde kontrol edilen resmi Composio toolkit kataloğunda yer almadığı için bağlantı listesine eklenmedi.
+Entegrasyonlar sayfası yönetilen OAuth desteğini ve proje yapılandırmalarını güncel Composio kataloğundan okur. Kendi TikTok veya Meta OAuth uygulamanız gibi özel yapılandırmalar için Composio'da sağlayıcının onaylarını ve yönlendirmelerini tamamlayın. Tek etkin özel OAuth yapılandırması otomatik seçilebilir. Birden çok yapılandırma varsa sunucuda `COMPOSIO_AUTH_CONFIGS` ile Codlyio için kullanılacak kimliği belirtin. Örnek değer `{"Meta Ads":"ac_...","TikTok":"ac_..."}`. TikTok Ads ayrı bir bağlantıdır. Pinterest, Bluesky ve Tumblr dahil her uygulamanın düğmesi o sırada doğrulanan kullanılabilirliğe göre açılır. Sosyal ağların yayın ve reklam izinleri sağlayıcının incelemesine bağlıdır.
 
 Yönetici sohbetinde **Bağlı uygulamalarla işlem yap** seçeneğini açın, hedefi yazın ve ekip planını çalıştırın. Çalışan bağlantılar içinden uygun aracı bulur; araç, hesap ve tam parametrelerini onay kartında gösterir. **Onayla ve çalıştır** yalnızca bu kayıtlı işlemi yürütür. Sonraki araç işlemi yeniden onay bekler. Sonuçlar görev kartında ve Onaylar sayfasında görülebilir. DM konuşmaları metin yanıtlarıdır; araç akışı Yönetici planlarından başlar.
 
@@ -117,3 +131,18 @@ Resmi API: [Sessions](https://docs.composio.dev/docs/configuring-sessions), [ara
 Supabase redirect listesinde `https://studio.codlyio.com/office` bulunmalıdır; giriş ekranı şifre sıfırlama ve doğrulama e-postasını yeniden gönderme akışlarını destekler.
 
 Onaylanan kapsam ve mimari kararlar için [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md), geliştirme sırası ve tamamlanma ölçütleri için [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md), LyngL ekran incelemesi için [LYNGL_RESEARCH.md](LYNGL_RESEARCH.md) dosyasına bakın.
+
+### Optional workspace subscriptions
+
+BYOK cloud routes and device models work independently of subscription billing. To offer a recurring subscription, create an active, flat, recurring price for your product in Stripe and configure the Stripe customer portal. The Plan tab displays that price and its billing interval. Only the signed-in workspace owner can start Checkout or open the portal. This integration records a subscription and exposes its Stripe status. Map any future product entitlements to a separately defined plan policy.
+
+1. Apply `supabase/migrations/20261204023259_studio_subscription_accounts.sql`. Generate a dedicated random server secret for `CODLY_BILLING_RPC_SECRET`. Insert its lowercase SHA-256 hex digest into `private.studio_subscription_runtime` using an administrative database session. Keep the original secret in the server environment.
+
+   ```sql
+   insert into private.studio_subscription_runtime(singleton, proof_hash)
+   values (true, '<64-character lowercase SHA-256 digest>')
+   on conflict(singleton) do update set proof_hash=excluded.proof_hash;
+   ```
+
+2. Register `https://studio.codlyio.com/api/billing?webhook=1` in Stripe for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Set `STRIPE_WEBHOOK_SECRET` to that endpoint's signing secret. Store `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID` for the same Stripe account and mode server-side. The API key needs price, product and subscription read access and permission to create customers, Checkout Sessions and Billing Portal Sessions. `CODLY_APP_URL` sets the canonical Studio return origin.
+3. Use Stripe test mode and a test price to exercise **Settings → Plan** before configuring live mode. Checkout collects payment at Stripe. Subscription status comes directly from Stripe and signed webhook receipts are stored once per provider event for the matching workspace/customer.

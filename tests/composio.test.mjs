@@ -1,29 +1,108 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {handleComposio,composioUserId} from '../lib/composio-handler.mjs';
-const make=(body,method='POST')=>new Request('https://studio.codlyio.com/api/integrations?workspaceId=workspace-A',{method,...(method==='POST'?{body:JSON.stringify(body)}:{})});
-const options={apiKey:'dummy-server-secret',configs:{Gmail:'ac_test'},authorize:async()=>({id:'user-A'})};
-test('Composio identities are distinct per account and workspace',()=>{assert.notEqual(composioUserId('A','workspace-A'),composioUserId('A','workspace-B'));assert.notEqual(composioUserId('A','workspace-A'),composioUserId('B','workspace-A'));});
-test('Composio link ignores caller-supplied user IDs and callbacks',async()=>{let sent;const response=await handleComposio(make({workspaceId:'workspace-A',integration:'Gmail',user_id:'attacker',callback_url:'https://evil.test'}),{...options,fetcher:async(url,init)=>{sent=JSON.parse(init.body);return Response.json({redirect_url:'https://connect.composio.dev/link/test'});}});assert.equal(response.status,200);assert.equal(sent.user_id,composioUserId('user-A','workspace-A'));assert.equal(sent.callback_url,'https://studio.codlyio.com/?connections=updated');assert(!(await response.text()).includes(options.apiKey));});
-test('Composio list strips tokens and other users, enforces user filter',async()=>{const response=await handleComposio(make({},'GET'),{...options,fetcher:async(url)=>{assert.equal(url.searchParams.get('user_ids'),composioUserId('user-A','workspace-A'));return Response.json({items:[{id:'own',user_id:composioUserId('user-A','workspace-A'),toolkit:{slug:'gmail'},status:'ACTIVE',state:{token:'secret'}},{id:'other',user_id:'other'}]});}});const data=await response.json();assert.equal(data.accounts.length,1);assert.equal(data.accounts[0].id,'own');assert(!JSON.stringify(data).includes('secret'));});
-test('Composio rejects unauthorized users before contacting provider',async()=>{const response=await handleComposio(make({workspaceId:'workspace-A',integration:'Gmail'}),{...options,authorize:async()=>{throw Object.assign(new Error('Forbidden'),{status:403});},fetcher:()=>assert.fail()});assert.equal(response.status,403);});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handleComposio,composioUserId} from '../lib/composio-handler.mjs';
 
-test('managed connections create a user-scoped session then link the requested toolkit',async()=>{
+const workspaceId='workspace-A';
+const identity=composioUserId('user-A',workspaceId);
+const authConfig=(slug,id,extra={})=>({id,toolkit:{slug},type:'custom',auth_scheme:'OAUTH2',status:'ENABLED',...extra});
+function fixture({pinned={},configs=[],managed=['gmail','github','metaads','pinterest','google_analytics'],custom=['tiktok','shopify'],accounts=[],authorize=async()=>({id:'user-A'}),catalogDown=false}={}) {
  const calls=[];
- const response=await handleComposio(make({workspaceId:'workspace-A',integration:'GitHub'}),{...options,configs:{},fetcher:async(url,init)=>{const body=JSON.parse(init.body);calls.push({path:url.pathname,body});return Response.json(url.pathname.endsWith('/link')?{redirect_url:'https://connect.composio.dev/link/fixture'}:{session_id:'trs_fixture'});}});
- assert.equal(response.status,200);assert.equal(calls.length,2);assert.equal(calls[0].body.user_id,composioUserId('user-A','workspace-A'));assert.deepEqual(calls[0].body.toolkits,{enable:['github']});assert.equal(calls[0].body.instant,false);assert.deepEqual(calls[0].body.proxy_execute,{enable:false});assert.equal(calls[1].body.toolkit,'github');
-});
-test('Pinterest uses Composio-managed OAuth and maps to its native toolkit',async()=>{
- const calls=[];
- const response=await handleComposio(make({workspaceId:'workspace-A',integration:'Pinterest'}),{...options,configs:{},fetcher:async(url,init)=>{calls.push({path:url.pathname,body:JSON.parse(init.body)});return Response.json(url.pathname.endsWith('/link')?{redirect_url:'https://connect.composio.dev/link/pinterest'}:{session_id:'trs_pinterest'});}});
- assert.equal(response.status,200);assert.deepEqual(calls[0].body.toolkits,{enable:['pinterest']});assert.equal(calls[1].body.toolkit,'pinterest');
-});
-test('TikTok requires a customer-owned auth config and uses it for its link',async()=>{
- const missing=await handleComposio(make({workspaceId:'workspace-A',integration:'TikTok'}),{...options,configs:{},fetcher:()=>assert.fail('TikTok must not attempt managed OAuth')});
- assert.equal(missing.status,409);assert.match((await missing.json()).error,/own TikTok developer app/);
- let sent;const linked=await handleComposio(make({workspaceId:'workspace-A',integration:'TikTok'}),{...options,configs:{TikTok:'ac_tiktok'},fetcher:async(url,init)=>{sent={path:url.pathname,body:JSON.parse(init.body)};return Response.json({redirect_url:'https://connect.composio.dev/link/tiktok'});}});
- assert.equal(linked.status,200);assert.equal(sent.path,'/api/v3.1/connected_accounts/link');assert.equal(sent.body.auth_config_id,'ac_tiktok');assert.equal(sent.body.user_id,composioUserId('user-A','workspace-A'));
-});
-test('Meta Ads requires its configured auth application; unknown integration never creates broad sessions',async()=>{
- for(const integration of ['Meta Ads','__proto__','unknown']){
- const response=await handleComposio(make({workspaceId:'workspace-A',integration}),{...options,configs:{},fetcher:()=>assert.fail('Must not create a broad session')});assert.equal(response.status,409);
+ async function fetcher(url,init) {
+  const path=url.pathname.replace('/api/v3.1/','');
+  const body=init.body ? JSON.parse(init.body) : null;
+  calls.push({path,query:url.searchParams,body});
+  if(path==='toolkits/multi') return catalogDown ? new Response(null,{status:503}) : Response.json({items:[
+   ...managed.map(slug=>({slug,composio_managed_auth_schemes:['OAUTH2']})),
+   ...custom.map(slug=>({slug,auth_schemes:['OAUTH2'],composio_managed_auth_schemes:[]}))
+  ]});
+  if(path==='auth_configs') return Response.json({items:configs});
+  if(path==='connected_accounts') return Response.json({items:accounts});
+  if(path==='tool_router/session') return Response.json({session_id:'trs_fixture'});
+  if(path.endsWith('/link')) return Response.json({redirect_url:'https://connect.composio.dev/link/example'});
+  assert.fail('Unexpected upstream request');
  }
+ const request=(body,method='POST')=>new Request('https://studio.codlyio.com/api/integrations?workspaceId=workspace-A',{method,...(method==='GET'?{}:{body:JSON.stringify({workspaceId,...body})})});
+ return {calls,
+  get:()=>handleComposio(request({},'GET'),{apiKey:'fixture',configs:pinned,authorize,fetcher}),
+  post:body=>handleComposio(request(body),{apiKey:'fixture',configs:pinned,authorize,fetcher})
+ };
+}
+
+test('Composio identities are distinct per account and workspace',()=>{
+ assert.notEqual(composioUserId('A','workspace-A'),composioUserId('A','workspace-B'));
+ assert.notEqual(composioUserId('A','workspace-A'),composioUserId('B','workspace-A'));
+});
+
+test('catalog and account reads expose only connection readiness and current-user summaries',async()=>{
+ const f=fixture({configs:[authConfig('tiktok','ac_private')],accounts:[
+  {id:'own',user_id:identity,toolkit:{slug:'gmail'},status:'ACTIVE',state:{token:'secret'}},
+  {id:'other',user_id:'other'},{id:'shared',user_id:identity,experimental:{account_type:'SHARED'}}
+ ]});
+ const data=await(await f.get()).json();
+ assert.deepEqual(data.accounts.map(a=>a.id),['own']);
+ assert.equal(f.calls.find(call=>call.path==='connected_accounts').query.get('user_ids'),identity);
+ assert.equal(data.availability['Meta Ads'],'ready');
+ assert.equal(data.availability.TikTok,'ready');
+ assert.equal(data.availability.Shopify,'setup');
+ assert.equal(data.availability.Bluesky,'unavailable');
+ assert.equal(data.availability.Tumblr,'unavailable');
+ assert.doesNotMatch(JSON.stringify(data),/ac_private|secret/);
+ assert.ok(f.calls.every(call=>!call.path.includes('link')&&!call.path.includes('session')));
+});
+
+test('managed toolkits connect using the catalog slug and authorized user and workspace',async()=>{
+ for(const [name,slug] of [['GitHub','github'],['Meta Ads','metaads'],['Pinterest','pinterest'],['Google Analytics','google_analytics']]){
+  const f=fixture();
+  const response=await f.post({integration:name,user_id:'other',callback_url:'https://elsewhere.invalid/'});
+  assert.equal(response.status,200);
+  const session=f.calls.find(call=>call.path==='tool_router/session').body;
+  assert.deepEqual(session.toolkits.enable,[slug]);
+  assert.equal(session.user_id,identity);
+  assert.equal(session.instant,false);
+  assert.equal(session.proxy_execute.enable,false);
+  assert.deepEqual(f.calls.at(-1).body,{toolkit:slug,callback_url:'https://studio.codlyio.com/?connections=updated&workspace=workspace-A'});
+ }
+});
+
+test('custom OAuth uses the exact app pin or a single enabled project OAuth config',async()=>{
+ for(const pinned of [{},{TikTok:'ac_selected'}]){
+  const configs=[authConfig('tiktok','ac_selected'),authConfig('tiktok','ac_disabled',{status:'DISABLED'}),authConfig('tumblr','token',{auth_scheme:'API_KEY'})];
+  if(pinned.TikTok) configs.push(authConfig('tiktok','ac_other'));
+  const f=fixture({configs,pinned});
+  const response=await f.post({integration:'TikTok'});
+  assert.equal(response.status,200);
+  assert.equal(f.calls.at(-1).path,'connected_accounts/link');
+  assert.equal(f.calls.at(-1).body.auth_config_id,'ac_selected');
+  assert.equal(f.calls.at(-1).body.user_id,identity);
+ }
+});
+
+test('unconfigured custom OAuth and a stale pin cannot create a link or fall back to collecting keys',async()=>{
+ for(const opts of [{}, {configs:[authConfig('tiktok','a'),authConfig('tiktok','b')]},{configs:[authConfig('tiktok','key',{auth_scheme:'API_KEY'})]},{pinned:{TikTok:'wrong_app'},configs:[authConfig('gmail','wrong_app')]}]){
+  const f=fixture(opts);
+  assert.equal((await f.post({integration:'TikTok'})).status,409);
+  assert.ok(f.calls.every(call=>!call.path.includes('link')&&!call.path.includes('session')));
+ }
+ const bad=fixture();assert.equal((await bad.post({integration:'__proto__'})).status,400);assert.equal(bad.calls.length,0);
+});
+
+test('unknown catalog health retains connections and never advertises a new link',async()=>{
+ const f=fixture({catalogDown:true,accounts:[{id:'own',user_id:identity,toolkit:{slug:'gmail'}}]});
+ const data=await(await f.get()).json();
+ assert.equal(data.accounts.length,1);
+ assert.equal(data.availability.Gmail,'unknown');
+ assert.equal((await f.post({integration:'Gmail'})).status,502);
+ assert.ok(f.calls.every(call=>!call.path.endsWith('/link')));
+});
+
+test('unauthorized users cannot read catalog or create connections',async()=>{
+ const f=fixture({authorize:async()=>{throw Object.assign(new Error('Forbidden'),{status:403});}});
+ assert.equal((await f.get()).status,403);assert.equal((await f.post({integration:'Gmail'})).status,403);assert.equal(f.calls.length,0);
+});
+
+test('an OAuth config that still asks customers for a secret is not offered as a one-click connection',async()=>{
+ const custom=authConfig('tiktok','ac_requires_user_key',{expected_input_fields:[{required:true,user_visible:true,is_secret:true}]});
+ const f=fixture({configs:[custom],pinned:{TikTok:custom.id}});
+ assert.equal((await (await f.get()).json()).availability.TikTok,'setup');
+ assert.equal((await f.post({integration:'TikTok'})).status,409);
 });

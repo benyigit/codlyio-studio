@@ -24,3 +24,19 @@ test('research rejects unauthenticated users and more than three source URLs',as
  const denied=await handleResearch(body(['https://example.com/']),{authorize:async()=>{throw Object.assign(new Error('Denied'),{status:401});}});assert.equal(denied.status,401);
  const tooMany=await handleResearch(body(['https://a.example/','https://b.example/','https://c.example/','https://d.example/']),{authorize:async()=>assert.fail('validate source count before authorization')});assert.equal(tooMany.status,400);
 });
+
+test('web discovery resolves through Brave and only readable pages become sources', async () => {
+ const {fetchResearchSources}=await import('../lib/research-handler.mjs');
+ const pages=await fetchResearchSources([],{
+   query:'US banner printers',searchKey:'fixture',
+   fetcher:async(url,options)=>{
+     assert.equal(url.origin,'https://api.search.brave.com');
+     assert.equal(url.searchParams.get('q'),'US banner printers');
+     assert.equal(options.headers['X-Subscription-Token'],'fixture');
+     return Response.json({web:{results:[{url:'https://good.example/prices'},{url:'https://missing.example/'},{url:'http://bad.example'}]}});
+   },
+   fetchPublicPage:async url=>({url,status:url.includes('missing')?404:200,html:'<article>Published market evidence</article>'})
+ });
+ assert.equal(pages.length,1);assert.equal(pages[0].status,200);assert.equal(pages[0].url,'https://good.example/prices');
+ await assert.rejects(fetchResearchSources([],{query:'Market',searchKey:''}),/Add public HTTPS links/);
+});

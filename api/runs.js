@@ -1,7 +1,7 @@
 import { handleBackgroundRuns } from '../lib/background-runs-handler.mjs';
 import { waitUntil } from '@vercel/functions';
 export const maxDuration=30;
-export default {fetch(request){return handleBackgroundRuns(request,{onQueued(){waitUntil(scheduleWorker());}});}};
+export default {fetch(request){return handleBackgroundRuns(request,{onQueued(){if(process.env.CODLY_QUEUE_DISPATCH!=='database')waitUntil(scheduleWorker());}});}};
 function scheduleWorker(){
  const secret=process.env.CRON_SECRET;
  if(!secret)return Promise.resolve();

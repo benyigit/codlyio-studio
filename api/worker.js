@@ -3,7 +3,7 @@ import { waitUntil } from '@vercel/functions';
 export const maxDuration=60;
 export default {fetch:async function(request){
  const response=await handleRunWorker(request);
- if(response.ok){const data=await response.clone().json().catch(()=>({}));if(data.worked&&data.status==='Running')waitUntil(scheduleWorker());}
+ if(response.ok && process.env.CODLY_QUEUE_DISPATCH!=='database'){const data=await response.clone().json().catch(()=>({}));if(data.worked&&data.status==='Running')waitUntil(scheduleWorker());}
  return response;
 }};
 function scheduleWorker(){

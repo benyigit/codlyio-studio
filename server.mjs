@@ -1,4 +1,5 @@
 import { handleActions } from './lib/actions-handler.mjs';
+import { handleBilling } from './lib/billing-handler.mjs';
 import { handleComposio } from "./lib/composio-handler.mjs";
 import { handleRuntime, authorize } from "./lib/runtime-handler.mjs";
 import { listDeviceModels } from "./device-model-client.js";
@@ -17,7 +18,7 @@ const PORT = Number(process.env.CODLY_OFFICE_PORT || 4321);
 try {
   const localEnv = await readFile(resolve(ROOT, ".env.local"), "utf8");
   for (const line of localEnv.split(/\r?\n/)) {
-    const match = line.match(/^\s*(CODLY_SUPABASE_URL|CODLY_SUPABASE_PUBLISHABLE_KEY|CODLY_SUPABASE_SECRET_KEY|CODLY_MODEL_KEY_ENCRYPTION_KEY)\s*=\s*(.*?)\s*$/);
+    const match = line.match(/^\s*(CODLY_SUPABASE_URL|CODLY_SUPABASE_PUBLISHABLE_KEY|CODLY_SUPABASE_SECRET_KEY|CODLY_MODEL_KEY_ENCRYPTION_KEY|BRAVE_SEARCH_API_KEY)\s*=\s*(.*?)\s*$/);
     if (!match || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"(.*)"|'(.*)')$/, (_, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
@@ -142,12 +143,27 @@ const server = createServer(async (request, response) => {
 
   try {
     if (url.pathname.startsWith("/api/")) {
+      if (url.pathname === "/api/billing") {
+        const webRequest=new Request(url,{method:request.method,headers:request.headers,...(request.method==="POST"?{body:request,duplex:"half"}:{})});
+        const reply=await handleBilling(webRequest);
+        response.writeHead(reply.status,Object.fromEntries(reply.headers)); response.end(await reply.text()); return;
+      }
       const body = request.method === "POST" ? await readJson(request) : undefined;
       const webRequest = new Request(url, {
         method: request.method,
         headers: request.headers,
         body: body ? JSON.stringify(body) : undefined
       });
+      if (url.pathname === "/api/browser-qa") {
+        if (request.method !== "POST") { sendJson(response, 405, {error:"Method not allowed."}); return; }
+        if (!/^workspace-[\w-]{1,120}$/.test(body?.workspaceId || "") || typeof body.url !== "string" || body.url.length > 2048) {
+          sendJson(response, 400, {error:"A workspace and public HTTPS page URL are required."}); return;
+        }
+        const actor = await authorize(webRequest, body.workspaceId, true);
+        if (actor.workspace?.emergency) { sendJson(response, 409, {error:"Emergency stop is active for this workspace."}); return; }
+        const { inspectBrowserPage } = await import("./lib/browser-qa.mjs");
+        sendJson(response, 200, {report:await inspectBrowserPage(body.url)}); return;
+      }
       if (url.pathname === "/api/local-models") {
         if (request.method !== 'POST') { sendJson(response, 405, {error:'Method not allowed.'}); return; }
         if (!/^workspace-[\w-]{1,120}$/.test(body?.workspaceId || '')) { sendJson(response, 400, {error:'A workspace is required.'}); return; }

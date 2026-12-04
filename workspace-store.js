@@ -1,10 +1,25 @@
+export async function getSocialLoginProviders(config, fetcher=fetch) {
+  try {
+    const url = new URL(config.supabaseUrl);
+    const response = await fetcher(new URL('/auth/v1/settings', url), {
+      headers:{apikey:config.supabasePublishableKey}, credentials:'omit',
+      redirect:'error', signal:AbortSignal.timeout(4000)
+    });
+    if (!response.ok) return [];
+    const settings = await response.json();
+    return ['google', 'apple', 'github'].filter(id => settings.external?.[id] === true);
+  } catch { return []; }
+}
+
 export function mergeRunStates(data, runRows, snapshotUpdatedAt) {
   if (!data || !Array.isArray(runRows) || !runRows.length) return data;
   const copy = JSON.parse(JSON.stringify(data));
   copy.goals = Array.isArray(copy.goals) ? copy.goals : [];
   copy.tasks = Array.isArray(copy.tasks) ? copy.tasks : [];
   for (const row of [...runRows].reverse()) {
-    if (!row?.state || Date.parse(row.updated_at) <= Date.parse(snapshotUpdatedAt) || row.state.id !== row.run_id) continue;
+    if (!row?.state || row.state.id !== row.run_id) continue;
+    const newRoutine = row.state.workflowId && !copy.goals.some(goal => goal.id === row.run_id);
+    if (!newRoutine && Date.parse(row.updated_at) <= Date.parse(snapshotUpdatedAt)) continue;
     const goal = row.state;
     const index = copy.goals.findIndex(item => item.id === row.run_id);
     if (index < 0) copy.goals.unshift(goal);
@@ -157,6 +172,11 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
         })
         .subscribe();
       return { unsubscribe: () => client.removeChannel(channel) };
+    },
+    async modelBudgetUsage(workspaceId,days) {
+      const {data,error} = await client.rpc("workspace_model_budget_usage",{target_workspace_id:workspaceId,lookback_days:days});
+      if (error) throw error;
+      return data;
     },
     revisionFor(workspaceId) { return Number(revisions[workspaceId]) || null; },
     async saveSnapshot(snapshot, expectedUserId, expectedRevision) {

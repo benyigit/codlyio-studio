@@ -37,3 +37,13 @@ test('connected-app actions remain in the interactive approval flow',async()=>{
  const response=await handleBackgroundRuns(request({operation:'enqueue',goal:external}),{authorize,onQueued:()=>{dispatched++;}});
  assert.equal(response.status,409);assert.equal(queued,0);assert.equal(dispatched,0);
 });
+
+test('an existing queued or finished run returns its durable state and does not wake a worker twice',async()=>{
+ for(const finished of [false,true]){
+  const stored={...goal,status:finished?'Done':'Running',tasks:[{...goal.tasks[0],status:'Done',output:'Retained'}]};
+  const query={select(){return this},eq(){return this},maybeSingle:async()=>({data:{state:stored}})};
+  const db={from:()=>query,rpc:async()=>finished?{error:{message:'This run is already finished'}}:{data:false}};
+  const response=await handleBackgroundRuns(request({operation:'enqueue',goal}),{authorize:async()=>({id:'user-A',workspace:{employees:[{id:'staff-1'}]},db}),onQueued:()=>assert.fail('redundant dispatch')});
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{queued:false,run:stored});
+ }
+});

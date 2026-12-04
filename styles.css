@@ -1601,3 +1601,8 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
 .employee-route-panel .route-discovery { justify-self: start; }
 .employee-route-panel #employee-route-feedback { min-height: 1.4em; margin: 10px 0 0; overflow-wrap: anywhere; }
 .employee-route-panel .route-error { color: var(--danger, #cf665d); }
+
+.marketing-card { min-width: 0; overflow-wrap: anywhere; }
+.marketing-card .team-plan-actions, .calendar-page > .team-plan-actions { margin-block: 12px; flex-wrap: wrap; }
+.calendar-page .cal-post { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 3px 4px; border: 0; border-inline-start: 2px solid currentColor; background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marketing-form-error { color: var(--text); font-size: .85rem; }

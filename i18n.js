@@ -2,6 +2,13 @@
   const LANGUAGE_STORE = "codly-studio-language";
   const THEME_STORE = "codly-studio-theme";
   const phrases = [
+    ["Otomatik web araması yapılandırılmamış. Kaynak adreslerine herkese açık HTTPS bağlantıları ekleyip adımı sürdür.", "Web search is not configured. Add public HTTPS links under Source URLs, then resume this step."],
+    ["Web aramasına şu an ulaşılamıyor. Herkese açık kaynak bağlantıları ekle veya daha sonra tekrar dene.", "Web search is unavailable. Add public HTTPS links under Source URLs or retry later."],
+    ["Arama herkese açık sayfa bulamadı. Kaynak ekle veya daha ayrıntılı bir arama yaz.", "Search returned no public pages. Add source links or try a more specific query."],
+    ["Kaynaklardan okunabilir içerik alınamadı. Başka bir HTTPS adresi ekleyip tekrar dene.", "No readable source pages were retrieved. Add another public HTTPS source and retry."],
+    ["Harcama sınırı etkinken araştırma için kaynak adreslerini ekle.", "Provide source URLs to research with a monetary ceiling enabled."],
+    ["Bu cihazda tarayıcı denetimi için Chrome yükle veya CODLY_CHROME_EXECUTABLE ile tarayıcının konumunu belirt.", "Install Chrome or set CODLY_CHROME_EXECUTABLE to run a browser inspection on this device."],
+    ["Bu cihazda başka bir tarayıcı denetimi sürüyor.", "A browser inspection is already running on this device."],
     ["Araştırma laboratuvarı", "Research lab"], ["QA laboratuvarı", "QA lab"],
     ["Video stüdyosu", "Video studio"], ["Kreatif stüdyo", "Creative studio"],
     ["Kahve köşesi", "Coffee corner"], ["Ortak alan", "Team hub"],

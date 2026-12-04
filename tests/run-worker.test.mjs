@@ -4,7 +4,7 @@ import {createRunWorker,handleRunWorker} from '../lib/run-worker.mjs';
 
 function setup({task={id:'task-1',title:'Draft a report',assigneeId:'staff-1',assignee:'Ada',status:'Planned',dependsOn:[]},snapshot={},goalOverride={}}={}) {
  const goal={id:'goal-1',title:'Research the topic',status:'Running',tasks:[task],...goalOverride};let saved;
- const client={rpc:async(name,args)=>name==='claim_next_background_run'?{data:[{workspace_id:'workspace-A',run_id:goal.id,actor_user_id:'user-A',run_state:structuredClone(goal),lease_token:'lease-A'}],error:null}:name==='checkpoint_background_run'?(saved={...args},{data:true,error:null}):{data:null,error:new Error(name)},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{data:snapshot},error:null})})})})};
+ const client={rpc:async(name,args)=>name==='claim_next_background_run'?{data:[{workspace_id:'workspace-A',run_id:goal.id,actor_user_id:'user-A',run_state:structuredClone(goal),lease_token:'lease-A'}],error:null}:name==='save_studio_job_step'?(saved={...args},{data:true,error:null}):{data:null,error:new Error(name)},from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{data:snapshot},error:null})})})})};
  const routeVault={get:async(_workspace,employee)=>({employeeId:employee,provider:'OpenAI-compatible',model:'fixture',baseUrl:'https://api.openai.com/v1',apiKey:'provider-secret'})};
  return {goal,client,routeVault,get saved(){return saved;}};
 }
@@ -55,4 +55,18 @@ test('cron worker requires its bearer secret and handles an empty queue',async()
  assert.equal((await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET'}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}})).status,401);
  const response=await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET',headers:{authorization:'Bearer test-secret'}}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}});
  assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,worked:false});
+});
+
+test('background research without configured discovery pauses on the actual task without inventing a result',async()=>{
+ const task={id:'research',title:'Market demand',capability:'source-research',assigneeId:'staff-1',status:'Planned',dependsOn:[]};
+ const s=setup({task,snapshot:{employees:[{id:'staff-1',name:'Ada'}]}});
+ const result=await createRunWorker({...s,research:async(urls,{query})=>{assert.deepEqual(urls,[]);assert.equal(query,task.title);throw Object.assign(new Error('Add source URLs.'),{status:409});},call:()=>assert.fail('no evidence')}).runOne();
+ assert.equal(result.status,'Needs attention');assert.equal(s.saved.run_state_value.tasks[0].status,'Needs attention');assert.match(s.saved.run_state_value.tasks[0].error,/source URLs/);
+});
+
+test('a scheduled research step with a workspace USD ceiling cannot initiate paid discovery',async()=>{
+ const s=setup({task:{id:'search',title:'Research the market',assigneeId:'staff-1',status:'Planned',capability:'source-research'},snapshot:{employees:[{id:'staff-1'}],settings:{budgets:{daily:1}}}});
+ const result=await createRunWorker({...s,research:()=>assert.fail('Paid discovery must wait for source URLs')}).runOne();
+ assert.equal(result.status,'Needs attention');
+ assert.match(s.saved.run_state_value.tasks[0].error,/source URLs.*ceiling/);
 });
