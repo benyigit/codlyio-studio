@@ -39,6 +39,7 @@ test('route vault persists only ciphertext and returns plaintext only to server 
  const vault=createModelRouteVault({client,encryptionKey});
  await vault.save(context.workspaceId,'user-A',route);
  assert.notEqual(stored,route.apiKey);assert(!stored.includes(route.apiKey));
- assert.equal((await vault.get(context.workspaceId,route.employeeId,'user-A')).apiKey,route.apiKey);
- assert.equal((await vault.list(context.workspaceId,'user-A'))[0].key_configured,true);
+ const {employeeId,provider,model,baseUrl,apiKey}=route;
+ assert.deepEqual(await vault.get(context.workspaceId,employeeId,'user-A'),{employeeId,provider,model,baseUrl,apiKey});
+ assert.deepEqual(await vault.list(context.workspaceId,'user-A'),[{employeeId,provider,model,baseUrl,keyConfigured:true}]);
 });

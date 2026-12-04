@@ -44,6 +44,13 @@ test('worker performs supplied-URL research and retains its fetched sources with
  assert.deepEqual(requested,['https://example.com/pricing']);assert.equal(result.taskId,'task-research');assert.equal(s.saved.run_state_value.tasks[0].evidence.kind,'source-synthesis');assert.equal(s.saved.run_state_value.tasks[0].evidence.sources[0].url,'https://example.com/pricing');assert.match(s.saved.run_state_value.tasks[0].output,/\[S1\]/);assert.equal(s.saved.event_type_value,'task.research_completed');
 });
 
+test('a saved cloud key is not used after an employee switches to a device model',async()=>{
+ const s=setup({snapshot:{employees:[{id:'staff-1',name:'Ada',provider:'Ollama'}]}});
+ const result=await createRunWorker({...s,call:()=>assert.fail('device routes cannot run in cloud')}).runOne();
+ assert.equal(result.status,'Needs attention');
+ assert.match(s.saved.run_state_value.error,/local model/);
+});
+
 test('cron worker requires its bearer secret and handles an empty queue',async()=>{
  assert.equal((await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET'}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}})).status,401);
  const response=await handleRunWorker(new Request('https://studio.codlyio.com/api/worker',{method:'GET',headers:{authorization:'Bearer test-secret'}}),{secret:'test-secret',worker:{runOne:async()=>({worked:false})}});

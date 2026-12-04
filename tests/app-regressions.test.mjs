@@ -36,3 +36,25 @@ test('a stale runtime failure cannot clear a different workspace’s routes',asy
  reject(new Error('Workspace A unavailable'));await pending;
  assert.equal(c.state.apiOnline,true);assert.equal(c.state.serverRoutes['staff-0'].model,'B');
 });
+
+test('a device-bound employee or manager runs in Studio when the background queue is available', async () => {
+  for (const id of ['staff-0', 'staff-1']) {
+    const c = harness();
+    c.cloudUser = {id:'account-A'};
+    c.state.backgroundRuns = true;
+    c.state.serverRoutes = {[id]:{deviceLocal:true}};
+    const task = {id:'task-local', goalId:'goal-local', title:'Write a result', assigneeId:'staff-1', assignee:'Ada', status:'Planned', dependsOn:[]};
+    const goal = {id:'goal-local', title:'Outcome', status:'Planned', tasks:[task]};
+    c.state.goals = [goal];
+    c.state.tasks = goal.tasks;
+    const calls = [];
+    c.apiRequest = async (path, body) => {
+      calls.push([path, body.employeeId]);
+      return {text:'Verified result'};
+    };
+    await c.runGoal(goal.id);
+    assert.deepEqual(calls, [['/api/chat', 'staff-1'], ['/api/chat', 'staff-0']]);
+    assert.equal(goal.executionMode, 'interactive');
+    assert.equal(goal.status, 'Done');
+  }
+});

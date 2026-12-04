@@ -20,6 +20,16 @@ test('unauthenticated calls do not enqueue work',async()=>{
  assert.equal(response.status,401);assert.equal(called,1);
 });
 
+test('device-local employees and managers stay on their connected device', async () => {
+  for (const deviceEmployeeId of ['staff-0', 'staff-1']) {
+    const employees = ['staff-0', 'staff-1'].map(id => ({id, provider:id === deviceEmployeeId ? 'LM Studio' : 'Anthropic'}));
+    const authorize = async () => ({id:'user-A', workspace:{employees}});
+    const response = await handleBackgroundRuns(request({operation:'enqueue', goal}), {authorize});
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /local model/i);
+  }
+});
+
 test('connected-app actions remain in the interactive approval flow',async()=>{
  let queued=0,dispatched=0;
  const authorize=async()=>({id:'user-A',workspace:{employees:[{id:'staff-1'}]},db:{rpc:async()=>{queued++;return {data:true,error:null};}}});

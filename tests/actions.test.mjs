@@ -12,6 +12,7 @@ function setup(){
  const rows=new Map();let executions=0;let failExecute=false;
  const store={get:async id=>rows.get(id),list:async run=>[...rows.values()].filter(r=>!run||r.run_id===run).reverse(),insert:async r=>{const row={...r,created_at:new Date().toISOString()};rows.set(r.id,row);return structuredClone(row);},transition:async(id,from,patch)=>{const row=rows.get(id);if(!row||row.status!==from)return null;Object.assign(row,structuredClone(patch));return structuredClone(row);}};
  const composio={accounts:async()=>[account],session:async()=>({session_id:'trs_A'}),request:async(path,body)=>{
+  if(path==='tools/GMAIL_SEND_EMAIL')return {slug:schema.tool_slug,toolkit:{slug:schema.toolkit},input_parameters:schema.input_schema};
   if(path.endsWith('/search'))return {tool_schemas:{GMAIL_SEND_EMAIL:schema}};
   if(path.endsWith('/execute')){executions++;assert.equal(body.account,'ca_A');if(failExecute)throw new Error('Timed out after write');return {result_type:'completed',data:{messageId:'fixture-result',access_token:'must-not-leak'}};}
   return {config:{user_id:composioUserId('user-A','workspace-A')}};
@@ -77,4 +78,36 @@ test('stale preparing and running records recover without retrying side effects'
  s.rows.set('run',{id:'run',status:'running',proposal:{},created_at:new Date(Date.now()-240000).toISOString()});
  const data=await(await handleActions(new Request('https://studio.codlyio.com/api/actions?workspaceId=workspace-A'),s.options)).json();
  assert.equal(data.actions.find(a=>a.id==='prep').status,'failed');assert.equal(data.actions.find(a=>a.id==='run').status,'unknown');assert.equal(s.executions(),0);
+});
+
+test('device preparation requires an authenticated signed challenge and explicit approval before an external action',async()=>{
+ const s=setup(),requestId=randomUUID(),identity={requestId,runId:'task-local',employeeId:'staff-1'};
+ const workspace={employees:[{id:'staff-1',provider:'LM Studio'}]};
+ s.options.authorize=async()=>({id:'user-A',workspace,budgets:{}});
+ s.options.callModel=()=>assert.fail('device decisions never call the saved cloud model');
+ s.options.routeVault.get=()=>assert.fail('device decisions never read the cloud key');
+ const prepared=await(await handleActions(req({...identity,operation:'prepare',intent:'Draft one message',deviceProvider:'LM Studio'}),s.options)).json();
+ assert.equal(prepared.deviceMessages.length,2);
+ assert(!JSON.stringify(prepared).includes('trs_A'));
+ const submit={...identity,operation:'device-decision',decisionText:JSON.stringify(decision),ticket:prepared.ticket,signature:prepared.signature};
+ assert.equal((await handleActions(req({...submit,ticket:{...prepared.ticket,tools:[]}}),s.options)).status,409);
+ const result=await(await handleActions(req(submit),s.options)).json();
+ assert.equal(result.action.status,'proposed');assert.equal(s.executions(),0);
+ assert.equal((await(await handleActions(req(submit),s.options)).json()).action.status,'proposed');
+ assert.equal((await(await handleActions(req({operation:'execute',actionId:requestId}),s.options)).json()).action.status,'done');
+ assert.equal(s.executions(),1);
+});
+
+test('a device cannot override the workspace model or submit after the employee changes provider',async()=>{
+ const s=setup(),identity={requestId:randomUUID(),employeeId:'staff-1',runId:'task-A'};
+ const workspace={employees:[{id:'staff-1',provider:'Anthropic'}]};
+ s.options.authorize=async()=>({id:'user-A',workspaceRole:'member',workspace,budgets:{}});
+ const prepare={...identity,operation:'prepare',deviceProvider:'Ollama',intent:'Plan a task'};
+ assert.equal((await handleActions(req(prepare),s.options)).status,409);
+ assert.equal(s.rows.size,0);
+ workspace.employees[0].provider='Ollama';
+ const {ticket,signature}=await(await handleActions(req(prepare),s.options)).json();
+ workspace.employees=[];
+ assert.equal((await handleActions(req({...identity,operation:'device-decision',ticket,signature,decisionText:JSON.stringify(decision)}),s.options)).status,409);
+ assert.equal(s.rows.get(identity.requestId).status,'failed');assert.equal(s.executions(),0);
 });

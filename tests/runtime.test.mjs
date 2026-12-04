@@ -32,6 +32,22 @@ test('cloud routes are manager-only, persisted, and never expose credentials',as
 test('monetary ceilings block unpriced calls on the server',async()=>{
  const r=await handleRuntime(req('chat',{workspaceId:'workspace-A',employeeId:'staff-0',route,messages:[{role:'user',content:'Hello'}]}),{authorize:async()=>({id:'A',budgets:{daily:0}}),routeVault:memoryVault(),callModel:()=>assert.fail('must not call provider')});assert.equal(r.status,409);
 });
+test('editing a saved cloud model retains its key only for the original endpoint',async()=>{
+ const vault=memoryVault();
+ const update={...route,workspaceId:'workspace-A',model:'another-model',apiKey:''};
+ const saved=await handleRuntime(req('routes',update),{authorize:auth,routeVault:vault});
+ assert.equal(saved.status,200);
+ assert.equal(vault.peek().apiKey,route.apiKey);
+ const changed=await handleRuntime(req('routes',{...update,baseUrl:'https://api.openai.com/v2'}),{authorize:auth,routeVault:vault});
+ assert.equal(changed.status,400);
+ assert.equal(vault.peek().baseUrl,route.baseUrl);
+});
+test('cloud chat rejects stale credentials when the employee uses a device model',async()=>{
+ const authorize=async()=>({id:'A',workspace:{employees:[{id:'staff-0',provider:'LM Studio'}]}});
+ const r=await handleRuntime(req('chat',{workspaceId:'workspace-A',employeeId:'staff-0',messages:[{role:'user',content:'Hi'}]}),{authorize,routeVault:memoryVault(),callModel:()=>assert.fail()});
+ assert.equal(r.status,409);
+ assert.match((await r.json()).error,/connected device/);
+});
 test('invalid body, workspace, method and mismatched employee rejected',async()=>{
  for(const body of [{}, {workspaceId:'../bad'}, {workspaceId:'workspace-A',employeeId:'staff-1',route,messages:[]},{workspaceId:'workspace-A',employeeId:'staff-0',route,messages:[{role:'tool',content:'bad'}]}]) {
   const r=await handleRuntime(req('chat',body),{authorize:auth,routeVault:memoryVault(),callModel:()=>assert.fail()});assert.equal(r.status,400);

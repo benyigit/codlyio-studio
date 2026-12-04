@@ -12,6 +12,7 @@ const staticFiles = [
   "office-layout.js",
   "workspace-store.js",
   "runtime-client.js",
+  "device-model-client.js",
   "team-plan.js",
   "workspace-recovery.js",
   "workspace-permissions.js",

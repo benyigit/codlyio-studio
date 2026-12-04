@@ -1,6 +1,7 @@
 import { handleActions } from './lib/actions-handler.mjs';
 import { handleComposio } from "./lib/composio-handler.mjs";
-import { handleRuntime } from "./lib/runtime-handler.mjs";
+import { handleRuntime, authorize } from "./lib/runtime-handler.mjs";
+import { listDeviceModels } from "./device-model-client.js";
 import { handleAudit } from "./lib/audit-handler.mjs";
 import { handleResearch } from "./lib/research-handler.mjs";
 import { createServer } from "node:http";
@@ -147,6 +148,14 @@ const server = createServer(async (request, response) => {
         headers: request.headers,
         body: body ? JSON.stringify(body) : undefined
       });
+      if (url.pathname === "/api/local-models") {
+        if (request.method !== 'POST') { sendJson(response, 405, {error:'Method not allowed.'}); return; }
+        if (!/^workspace-[\w-]{1,120}$/.test(body?.workspaceId || '')) { sendJson(response, 400, {error:'A workspace is required.'}); return; }
+        await authorize(webRequest, body.workspaceId, true);
+        const models = await listDeviceModels(body, fetch, webRequest.signal, true);
+        sendJson(response, 200, {models});
+        return;
+      }
       const result = url.pathname === "/api/actions" ? await handleActions(webRequest) : url.pathname === "/api/integrations" ? await handleComposio(webRequest) : url.pathname === "/api/audit" ? await handleAudit(webRequest) : url.pathname === "/api/research" ? await handleResearch(webRequest) : await handleRuntime(webRequest, { local: true });
       response.writeHead(result.status, Object.fromEntries(result.headers));
       response.end(await result.text());

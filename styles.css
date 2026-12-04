@@ -1595,3 +1595,9 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
   :root .office-view .manager-panel.desk { top: auto; right: 8px; bottom: calc(74px + env(safe-area-inset-bottom)); left: 8px; width: auto; max-width: none; height: min(76%, 640px); border-radius: 20px; }
   :root .office-view .desk-template-use { display: none; }
 }
+
+.employee-route-panel [hidden] { display: none; }
+.employee-route-help { align-self: center; margin: 0; }
+.employee-route-panel .route-discovery { justify-self: start; }
+.employee-route-panel #employee-route-feedback { min-height: 1.4em; margin: 10px 0 0; overflow-wrap: anywhere; }
+.employee-route-panel .route-error { color: var(--danger, #cf665d); }
