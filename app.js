@@ -3,6 +3,7 @@ import { reportedCostMicros, verifiedBriefMetrics, parseTeamPlan, unfinishedDepe
 import { getDepartmentColor, mountOffice3D, mountOfficeFallback, setDepartmentColors, setOffice3DVisible } from "./office3d.js";
 import { createWorkspaceStore, getSocialLoginProviders } from "./workspace-store.js";
 import { createRuntimeClient } from "./runtime-client.js";
+import { createTaskNoteOutbox } from "./task-note-outbox.js";
 import { isDeviceProvider } from "./device-model-client.js";
 import { recoverAsCopies } from "./workspace-recovery.js";
 import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings, availableEmployeeProfileTabs } from "./workspace-permissions.js";
@@ -289,6 +290,11 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   let ambientCoffeeTimer = null;
   let workspaceStore = null;
   let cloudUser = null;
+  let taskNoteProject = "";
+  let queuedTaskNotes = [];
+  let taskNoteOutboxBusy = false;
+  let taskNoteOutbox;
+  try { taskNoteOutbox = createTaskNoteOutbox(); } catch { /* Sending will fail safely if durable storage is unavailable. */ }
   let cloudSyncStatus = "local";
   let cloudSaveTimer = null;
   let cloudSaveChain = Promise.resolve();
@@ -738,6 +744,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       if (state.officeActivity) finishOfficeActivity(state.officeActivity.id, true);
     }
     cloudUser = user;
+    queuedTaskNotes = [];
     cloudRevision = null;
     cloudRevisions = {};
     cloudConflictNotified = false;
@@ -822,6 +829,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     try { config = await apiRequest("/api/config"); }
     catch (error) { hideAuthScreen(); return; }
     if (!config.supabaseUrl || !config.supabasePublishableKey) { hideAuthScreen(); return; }
+    taskNoteProject = new URL(config.supabaseUrl).origin;
     try {
       workspaceStore = createWorkspaceStore({ url: config.supabaseUrl, publishableKey: config.supabasePublishableKey });
       getSocialLoginProviders(config).then(providers => {
@@ -841,6 +849,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
           runtimeClient.clear();
           state.serverRoutes = {};
           cloudUser = null;
+          queuedTaskNotes = [];
           cloudRevision = null;
           cloudRevisions = {};
           if (workspaceSubscription) workspaceSubscription.unsubscribe();
@@ -1804,6 +1813,69 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   }
 
 
+  function taskNoteScope() {
+    return cloudUser?.id && taskNoteProject && state.activeWorkspaceId
+      ? {actor:cloudUser.id,project:taskNoteProject,workspace:state.activeWorkspaceId} : null;
+  }
+  function sameTaskNoteScope(a,b) {
+    return Boolean(a && b && a.actor===b.actor && a.project===b.project && a.workspace===b.workspace);
+  }
+  function taskNoteOutboxMarkup(employeeId) {
+    const scope=taskNoteScope();
+    const rows=scope ? queuedTaskNotes.filter(row=>row.employee===employeeId && sameTaskNoteScope(row,scope)) : [];
+    if(!rows.length)return '';
+    return '<div class="section-title">'+ui('BEKLEYEN GÖREV NOTLARI','PENDING TASK NOTES')+'</div>'+rows.map(row=>{
+      const status=row.status==='sending' ? ui('Gönderiliyor; sunucu onayı bekleniyor','Sending; waiting for server confirmation')
+        : row.status==='conflict' ? ui('Önceki görev notuyla çakışıyor','Conflicts with an earlier task note')
+        : row.status==='failed' ? ui('Gönderilemedi; not cihazda korundu','Could not send; note kept on this device')
+        : ui('Teslim bekliyor','Waiting for delivery');
+      const canCancel=row.status!=='sending';
+      return '<article class="task-note-row"><span class="task-note-state">'+status+'</span><p>'+esc(row.text)+'</p>'+
+        (row.failure?'<small>'+esc(row.failure)+'</small>':'')+
+        (row.status==='conflict'?'<button type="button" class="button small" data-task-note-confirm="'+esc(row.id)+'">'+ui('Değiştir ve gönder','Replace and send')+'</button>':'')+
+        (canCancel?'<button type="button" class="button small" data-task-note-cancel="'+esc(row.id)+'">'+ui('Gönderilmeden iptal et','Cancel before sending')+'</button>':'')+'</article>';
+    }).join('');
+  }
+  async function refreshTaskNoteOutbox() {
+    const scope=taskNoteScope();
+    if(!scope || !taskNoteOutbox){queuedTaskNotes=[];return;}
+    try {
+      const rows=await taskNoteOutbox.list(scope);
+      if(!sameTaskNoteScope(taskNoteScope(),scope))return;
+      queuedTaskNotes=rows;
+      const container=document.getElementById('task-note-outbox');
+      if(container && state.currentPage==='employee')container.innerHTML=taskNoteOutboxMarkup(state.selectedEmployee);
+    } catch(error) { toast(ui('Bekleyen notlar okunamadı: ','Queued notes could not be read: ')+error.message); }
+  }
+  async function deliverTaskNoteOutbox() {
+    const scope=taskNoteScope();
+    if(!scope || !taskNoteOutbox || taskNoteOutboxBusy || state.emergency || !navigator.onLine || document.visibilityState!=='visible')return;
+    taskNoteOutboxBusy=true;
+    try {
+      const session=await workspaceStore?.getSession();
+      if(!session?.access_token || !sameTaskNoteScope(taskNoteScope(),scope))return;
+      const note=await taskNoteOutbox.claim(scope);
+      if(!note || !sameTaskNoteScope(taskNoteScope(),scope))return;
+      await refreshTaskNoteOutbox();
+      if(!sameTaskNoteScope(taskNoteScope(),scope))return;
+      try {
+        const result=await apiRequest('/api/runs',{operation:'directive',deliveryMode:'queued',employeeId:note.employee,
+          runId:note.run,taskId:note.task,text:note.text,spread:false,messageId:note.id,
+          ...(note.confirmation?{confirmation:note.confirmation}:{})});
+        if(result.status==='delivered'){
+          await taskNoteOutbox.delivered(note.id,scope);
+          if(sameTaskNoteScope(taskNoteScope(),scope))toast(ui('Görev notu sunucu tarafından teslim alındı.','Task note confirmed by the server.'));
+        }else if(result.status==='conflict'){
+          await taskNoteOutbox.conflict(note.id,scope,{confirmation:result.confirmation,previous:result.previous});
+        }else await taskNoteOutbox.retry(note.id,scope);
+      }catch(error){
+        if([400,403,404,409,413,422].includes(error.status))await taskNoteOutbox.fail(note.id,scope,error.message);
+        else await taskNoteOutbox.retry(note.id,scope);
+      }
+      if(sameTaskNoteScope(taskNoteScope(),scope))await refreshTaskNoteOutbox();
+    }catch(error){if(sameTaskNoteScope(taskNoteScope(),scope))toast(ui('Görev notu kuyruğu açılamadı: ','Task note queue could not be opened: ')+error.message);}
+    finally{taskNoteOutboxBusy=false;}
+  }
   function renderEmployeeChat(person) {
     const messages = Array.isArray(state.directMessages[person.id]) ? state.directMessages[person.id] : [];
     const sending = Boolean(state.dmPending[person.id]);
@@ -1815,12 +1887,28 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
     }).join("") : '<div class="dm-empty"><span class="dm-empty-icon">↗</span><strong>Start a conversation</strong><span>Messages and replies will appear here.</span></div>';
     const routeHint = !state.apiOnline ? ui("Studio model hizmetine ulaşılamıyor.", "The Studio model service is unreachable.") : !routeAvailable ? ui("Bu çalışanla sohbet etmek için model bağlantısını kaydet.", "Save a model connection to chat with this employee.") : ui("Yanıtları bu çalışana bağlanan model üretir.", "Replies use this employee’s configured model.");
     const targets=cloudUser ? state.goals.filter(g=>g.executionMode==="background" && ["Running","Needs attention"].includes(g.status)).flatMap(g=>g.tasks.filter(t=>t.assigneeId===person.id && t.status!=="Done" && ["text","source-research"].includes(taskCapability(t))).map(t=>({goal:g,task:t}))) : [];
-    const destination=targets.length ? '<label>'+ui("Mesaj hedefi","Send to")+'<select name="directiveTarget"><option value="">'+ui("Özel sohbet","Private chat")+'</option>'+targets.map(({goal,task})=>'<option value="'+esc(JSON.stringify([goal.id,task.id]))+'"'+(targets.length===1?' selected':'')+'>'+esc(goal.title+' · '+task.title)+'</option>').join("")+'</select></label><label><input type="checkbox" name="onlyEmployee"> '+ui("Görev notunu sadece bu çalışana ilet","Send the task note only to this employee")+'</label>' : '';
-    return '<section class="card dm-card"><div class="dm-card-head"><div><div class="section-title">DIRECT MESSAGES</div><p>' + ui("Çalışanla mesajlaşma · ", "Messages with ") + esc(person.name) + '</p></div><span class="dm-online ' + (routeAvailable ? "ready" : "") + '">' + (routeAvailable ? "MODEL READY" : "SETUP NEEDED") + '</span></div><div class="dm-thread" id="dm-thread-' + esc(person.id) + '" aria-live="polite">' + content + (sending ? '<article class="dm-message dm-system"><span class="dm-sender">' + esc(person.name) + '</span><p class="dm-thinking">Thinking<span>…</span></p></article>' : '') + '</div><form id="employee-message-form" data-employee="' + esc(person.id) + '">' + destination + '<div class="dm-composer"><textarea name="message" rows="2" placeholder="Message ' + esc(person.name) + '…" aria-label="Message ' + esc(person.name) + '" required></textarea><button class="send-button" type="submit" aria-label="Send message" ' + (sending ? "disabled" : "") + '>↑</button></div><p class="field-help">' + esc(routeHint) + '</p></form>' + (!routeAvailable ? modelSetupButton(person, ui("Model bağla", "Connect model")) : '') + '</section>';
+    const destination=targets.length ? '<label>'+ui("Mesaj hedefi","Send to")+'<select name="directiveTarget"><option value="">'+ui("Özel sohbet","Private chat")+'</option>'+targets.map(({goal,task})=>'<option value="'+esc(JSON.stringify([goal.id,task.id]))+'"'+(targets.length===1?' selected':'')+'>'+esc(goal.title+' · '+task.title)+'</option>').join("")+'</select></label><label><input type="checkbox" name="onlyEmployee" checked> '+ui("Görev notunu sadece bu çalışana ilet","Send the task note only to this employee")+'</label>' : '';
+    return '<section class="card dm-card"><div class="dm-card-head"><div><div class="section-title">DIRECT MESSAGES</div><p>' + ui("Çalışanla mesajlaşma · ", "Messages with ") + esc(person.name) + '</p></div><span class="dm-online ' + (routeAvailable ? "ready" : "") + '">' + (routeAvailable ? "MODEL READY" : "SETUP NEEDED") + '</span></div><div class="dm-thread" id="dm-thread-' + esc(person.id) + '" aria-live="polite">' + content + (sending ? '<article class="dm-message dm-system"><span class="dm-sender">' + esc(person.name) + '</span><p class="dm-thinking">Thinking<span>…</span></p></article>' : '') + '</div><div id="task-note-outbox" class="task-note-outbox" aria-live="polite">'+taskNoteOutboxMarkup(person.id)+'</div><form id="employee-message-form" data-employee="' + esc(person.id) + '">' + destination + '<div class="dm-composer"><textarea name="message" rows="2" placeholder="Message ' + esc(person.name) + '…" aria-label="Message ' + esc(person.name) + '" required></textarea><button class="send-button" type="submit" aria-label="Send message" ' + (sending ? "disabled" : "") + '>↑</button></div><p class="field-help">' + esc(routeHint) + '</p></form>' + (!routeAvailable ? modelSetupButton(person, ui("Model bağla", "Connect model")) : '') + '</section>';
   }
 
   const pendingDirectiveKeys=new Map();
   async function sendTaskMessage(person,message,target,spread) {
+    if(state.emergency){toast(ui('Çalışma durduruldu; not gönderilemez.','Work is stopped; the note cannot be sent.'));return;}
+    if(!spread){
+      const scope=taskNoteScope();
+      if(!scope || !taskNoteOutbox){toast(ui('Bu tarayıcıda görev notu güvenle saklanamıyor.','Task notes cannot be safely stored in this browser.'));return;}
+      try{
+        await taskNoteOutbox.queue({...scope,id:crypto.randomUUID(),run:target[0],task:target[1],employee:person.id,text:message,spread:false});
+        if(!sameTaskNoteScope(taskNoteScope(),scope))return;
+        const input=document.querySelector('#employee-message-form textarea[name="message"]');
+        if(input && input.value.trim()===message)input.value='';
+        await refreshTaskNoteOutbox();
+        toast(ui('Not cihazda saklandı; teslim bekliyor.','Note saved on this device; waiting for delivery.'));
+        deliverTaskNoteOutbox();
+      }catch(error){toast(ui('Not kuyruğa alınamadı: ','Note could not be queued: ')+error.message);}
+      return;
+    }
+    if(!navigator.onLine){toast(ui('Birden fazla çalışana not göndermek için bağlantı gerekiyor.','Sending to multiple employees requires a connection.'));return;}
     if(state.dmPending[person.id] || state.emergency) return;
     const workspace=state.activeWorkspaceId,user=cloudUser?.id;
     const current=()=>state.activeWorkspaceId===workspace && cloudUser?.id===user;
@@ -3203,6 +3291,28 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   document.addEventListener("click", async function (event) {
     const target = event.target;
     if (state.recovering) return;
+    const cancelNote=target.closest('[data-task-note-cancel]');
+    if(cancelNote){
+      const scope=taskNoteScope();
+      if(scope && taskNoteOutbox){
+        const cancelled=await taskNoteOutbox.cancel(cancelNote.dataset.taskNoteCancel,scope);
+        await refreshTaskNoteOutbox();
+        toast(cancelled?ui('Bekleyen not gönderilmeden iptal edildi.','Pending note cancelled before sending.'):
+          ui('Not gönderiliyor; iptal edilemez.','Note is being sent and cannot be cancelled.'));
+      }
+      return;
+    }
+    const confirmNote=target.closest('[data-task-note-confirm]');
+    if(confirmNote){
+      const scope=taskNoteScope();
+      const note=scope && queuedTaskNotes.find(row=>row.id===confirmNote.dataset.taskNoteConfirm && sameTaskNoteScope(row,scope));
+      if(note?.status==='conflict' && window.confirm(ui('Önceki görev notunu değiştirip bu notu göndermek istiyor musun?','Replace the earlier task note with this one?')+'\n\n'+(note.previous||[]).join('\n'))){
+        await taskNoteOutbox.confirm(note.id,scope);
+        await refreshTaskNoteOutbox();
+        deliverTaskNoteOutbox();
+      }
+      return;
+    }
     if (state.workspaceMenuOpen && !target.closest(".workspace-switcher")) {
       state.workspaceMenuOpen = false;
       renderWorkspaceMenu();
@@ -3724,6 +3834,9 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
   });
 
   render();
+  setInterval(function(){refreshTaskNoteOutbox().then(deliverTaskNoteOutbox);},5000);
+  window.addEventListener('online',function(){refreshTaskNoteOutbox().then(deliverTaskNoteOutbox);});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')refreshTaskNoteOutbox().then(deliverTaskNoteOutbox);});
   scheduleAmbientCoffee();
   initializeWorkspace().then(() => { if (!workspaceStore) syncRuntime(); });
 })();
