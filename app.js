@@ -1861,7 +1861,7 @@ import { canManageWorkspaceRole, workspaceRoleLabel, availableWorkspaceSettings,
       try {
         const result=await apiRequest('/api/runs',{operation:'directive',deliveryMode:'queued',employeeId:note.employee,
           runId:note.run,taskId:note.task,text:note.text,spread:false,messageId:note.id,
-          ...(note.confirmation?{confirmation:note.confirmation}:{})});
+          ...(note.confirmation?{confirmation:note.confirmation}:{})},AbortSignal.timeout(20_000));
         if(result.status==='delivered'){
           await taskNoteOutbox.delivered(note.id,scope);
           if(sameTaskNoteScope(taskNoteScope(),scope))toast(ui('Görev notu sunucu tarafından teslim alındı.','Task note confirmed by the server.'));
