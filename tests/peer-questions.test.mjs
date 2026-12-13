@@ -107,10 +107,47 @@ for(const [label,reply] of [
  assert.equal(calls,1);
  assert.equal(state.status,'Needs attention');
  assert.equal(state.tasks[0].status,'Needs attention');
- assert.match(state.error,/Backend çalışanından şu bilgi alınamadı:/);
- assert.match(state.error,label==='missing information'?/Kullanıcı listesi yanıtındaki kesin alan adı/:/Exact field name\?/);
+ assert.equal(state.error,'Backend çalışanından şu sorunun yanıtı alınamadı: “Exact field name?”');
+ assert.ok(!state.error.includes('Kullanıcı listesi yanıtındaki kesin alan adı'));
  assert.equal(state.peerQuestions.length,1);
  assert.equal(event,'task.peer_input_required');
+});
+
+for(const [label,note,reply,expected] of [
+ ['answering note','The user-list response field is items; the user supplied this value.',
+  '{"status":"done","output":"The user-list response field is items.","assumption":"User-provided value; not independently verified."}','Done'],
+ ['unrelated note','Please use a blue heading in the report.',
+  '{"status":"needs_attention","missing":"The exact user-list response field"}','Needs attention']
+])test('timed-out peer question handles '+label,async()=>{
+ const {goal,task}=fixture();
+ const question=queueQuestion(goal,task,task.assigneeId,null,{to:'Backend',question:'Exact field name?'},roster,0);
+ closeQuestion(question,'timed_out','Cevap alınamadı.',1);
+ goal.directives=[{text:note,targets:{[task.id]:task.assigneeId}}];
+ let state=goal,calls=0;
+ const worker=createRunWorker({client:{from(){},async rpc(name,args){
+  assert.equal(name,'save_studio_job_step');state=structuredClone(args.run_state_value);return {data:true};
+ }},env:{},routeVault:{get:async()=>({provider:'Anthropic',model:'fixture',baseUrl:'https://api.anthropic.com',apiKey:'fixture'})},
+  call:async(route,messages)=>{
+   calls++;assert.equal(route.employeeId,'staff-0');
+   if(calls>1)return {text:'Final report'};
+   assert.ok(messages[1].content.includes(note));
+   assert.match(messages[1].content,/An unrelated note is not an answer/);
+   return {text:reply};
+  }});
+ const step=()=>worker.runOne({job:{workspace_id:'w',run_id:'r',actor_user_id:'u',lease_token:'lease',run_state:structuredClone(state)},snapshot:{employees:roster.map(person=>({...person,name:person.role}))}});
+ await step();
+ if(expected==='Done')await step();
+ assert.equal(calls,expected==='Done'?2:1);
+ assert.equal(state.status,expected);
+ assert.equal(state.tasks[0].status,expected);
+ assert.equal(state.peerQuestions.length,1);
+ if(expected==='Done'){
+  assert.match(state.tasks[0].output,/items/);
+  assert.match(state.tasks[0].output,/Varsayım: User-provided value; not independently verified/);
+ }else{
+  assert.equal(state.error,'Backend çalışanından şu sorunun yanıtı alınamadı: “Exact field name?”');
+  assert.equal(state.tasks[0].output,undefined);
+ }
 });
 
 test('a repeated answered question cannot incur a second peer call',()=>{
