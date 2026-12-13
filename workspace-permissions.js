@@ -10,7 +10,7 @@ export function workspaceRoleLabel(role) {
 
 export function availableWorkspaceSettings(tabs, role, signedIn) {
   return signedIn && !canManageWorkspaceRole(role)
-    ? tabs.filter(tab => tab === "General" || tab === "Plan")
+    ? tabs.filter(tab => tab === "General" || tab === "Plan" || tab === "Office memory")
     : [...tabs];
 }
 

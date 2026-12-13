@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {initializeOfficeTestDb} from './office-test-db.mjs';
 import {PGlite} from '@electric-sql/pglite';
 import {parseWorkflowSchedule} from '../lib/workflow-schedule.mjs';
 import {handleRunWorker} from '../lib/run-worker.mjs';
@@ -9,7 +9,7 @@ import {encryptModelKey} from '../lib/model-route-vault.mjs';
 const actor = '11111111-1111-4111-8111-111111111111';
 const wid = 'workspace-schedule';
 const employee = {id:'staff-0',provider:'Anthropic',model:'demo',name:'M',department:'Management'};
-const migration = name => readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+
 
 test('custom daily and weekly schedules reject unsupported or ambiguous expressions', () => {
   assert.deepEqual(parseWorkflowSchedule('Cron 30 8 * * 1-3,5'),[510,[1,2,3,5]]);
@@ -21,19 +21,7 @@ test('scheduled work is created once, claimed once and checkpointed across a rea
   const db=new PGlite();
   const one=async(sql,args=[]) => Object.values((await db.query(sql,args)).rows[0])[0];
   try {
-    await db.exec(`create role anon;create role authenticated;create role service_role;create schema private;create schema auth;create schema net;create schema cron;
-      create table auth.users(id uuid primary key);create table public.workspaces(id text primary key);
-      create table public.workspace_members(workspace_id text,user_id uuid,role text);
-      create table public.workspace_snapshots(workspace_id text,data jsonb);
-      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      create function private.is_workspace_member(w text) returns boolean language sql stable as $$select exists(select from public.workspace_members where workspace_id=w and user_id=auth.uid())$$;
-      create function private.can_manage_workspace(w text) returns boolean language sql stable as $$select exists(select from public.workspace_members where workspace_id=w and user_id=auth.uid() and role in ('owner','admin'))$$;
-      create table net.http_request_queue(id bigserial primary key,body jsonb);create table net._http_response(id bigint);
-      create function net.http_post(url text,body jsonb,timeout_milliseconds integer) returns bigint language sql as $$insert into net.http_request_queue(body) values ($2) returning id$$;
-      create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;`);
-    for (const name of ['20261105194310_workspace_run_ledger','20261105223909_encrypted_employee_model_routes','20261106230000_background_run_queue','20261107090000_background_run_owner_guard','20261204022358_scoped_worker_dispatch','20261204022405_recurring_studio_workflows','20261204023449_preserve_resumed_work']) {
-      await db.exec((await migration(name)).replace(/^create extension .*?;$/gm,''));
-    }
+    await initializeOfficeTestDb(db);
     await db.query("insert into auth.users values($1)",[actor]);
     await db.query("insert into public.workspaces values($1)",[wid]);
     await db.query("insert into public.workspace_members values($1,$2,'owner')",[wid,actor]);
@@ -55,13 +43,22 @@ test('scheduled work is created once, claimed once and checkpointed across a rea
     await assert.rejects(save('task.started',j.run_state,actor),/Invalid lease/i);
     await save('task.started',j.run_state);
     const intermediate={...j.run_state,tasks:j.run_state.tasks.map(t=>({...t,status:'Done',output:'Report'}))};
-    await save('task.completed',intermediate);
+    const questions=[{id:'q',taskId:intermediate.tasks[0].id,recipient:'staff-2',status:'pending'}];
+    await assert.rejects(save('peer.asked',{...intermediate,peerQuestions:questions},actor),/Invalid lease/i);
+    await save('peer.asked',{...intermediate,peerQuestions:questions});
+
     await assert.rejects(save('task.completed',intermediate),/Invalid lease/i);
     await db.exec('reset role');
     const second=await wake();
     assert.notEqual(second,tick);
+    await db.query("update public.workspace_runs set state=(state-'peerQuestions') where run_id=$1",[j.run_id]);
+    await db.query("select public.save_employee_model_route($1,'staff-2','Anthropic','demo','https://api.anthropic.com','peer-fixture',$2)",[wid,actor]);
+    await db.query("select public.save_employee_model_route($1,'staff-3','Anthropic','demo','https://api.anthropic.com','unrelated-fixture',$2)",[wid,actor]);
     await db.exec('set role anon');
     const final=await one('select public.receive_studio_job($1)',[second]);
+    assert.deepEqual(final.job.run_state.peerQuestions,questions);
+    assert.ok(final.routes.some(r=>r.employeeId==='staff-2'));
+    assert.ok(!final.routes.some(r=>r.employeeId==='staff-3'));
     await save('run.finished',{...intermediate,status:'Done',finalReport:'Report'},final.job.lease_token);
     await db.exec('reset role');
     assert.equal(await one("select status from public.workspace_background_jobs"),'completed');
@@ -99,6 +96,7 @@ test('a valid dispatch uses only its assigned encrypted key and sends a minimal 
   const env={CODLY_QUEUE_DISPATCH:'database',CODLY_MODEL_KEY_ENCRYPTION_KEY:'a'.repeat(64)};
   const client={from(){throw Error('unexpected table read');},async rpc(name,args){
     if(name==='receive_studio_job')return {data:{job:{workspace_id:wid,run_id:run,actor_user_id:actor,lease_token:actor,run_state:{id:run,title:'Status',tasks:[{id:'t',status:'Planned',assigneeId:'staff-0',title:'Write status'}]}},snapshot:{employees:[employee]},routes:[{...route,model:'demo',baseUrl:'https://api.anthropic.com',ciphertext:encryptModelKey('fixture',env.CODLY_MODEL_KEY_ENCRYPTION_KEY,route)}]}};
+    if(name==="worker_office_memory")return {data:[]};
     assert.equal(name,'save_studio_job_step');assert.equal(args.supplied_lease_token,actor);return {data:true};
   }};
   const request=new Request('https://studio.codlyio.com/api/worker',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dispatch:actor})});

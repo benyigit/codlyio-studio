@@ -9,7 +9,8 @@ export function parseTeamPlan(rawText, employees, id = crypto.randomUUID()) {
     if(!person || !String(item.title||'').trim()) throw new Error('Every step needs a title and an existing employee.');
     const dependencies=item.dependsOn === undefined ? (index?[index]:[]) : item.dependsOn;
     if(!Array.isArray(dependencies) || dependencies.some(n=>!Number.isInteger(n) || n<1 || n>index)) throw new Error('Task dependencies must refer to earlier steps.');
-    return {id:'task-'+id+'-'+index,title:String(item.title).trim().slice(0,240),deliverable:String(item.deliverable||item.title).slice(0,1200),assigneeId:person.id,assignee:person.name,department:person.department,dependsOn:[...new Set(dependencies)].map(n=>'task-'+id+'-'+(n-1)),capability:taskCapability(item),searchQuery:String(item.searchQuery||'').trim().slice(0,360),useConnections:item.useConnections===true,status:'Planned',output:'',error:''};
+    const advisor=employees.find(e=>e.id===item.preferredPeerId && e.id!==person.id);
+    return {...(advisor?{preferredPeerId:advisor.id}:{}),id:'task-'+id+'-'+index,title:String(item.title).trim().slice(0,240),deliverable:String(item.deliverable||item.title).slice(0,1200),assigneeId:person.id,assignee:person.name,department:person.department,dependsOn:[...new Set(dependencies)].map(n=>'task-'+id+'-'+(n-1)),capability:taskCapability(item),searchQuery:String(item.searchQuery||'').trim().slice(0,360),useConnections:item.useConnections===true,status:'Planned',output:'',error:''};
   });
   return {summary:String(plan.summary||'').slice(0,1600),tasks};
 }
@@ -34,12 +35,13 @@ export function taskCapability(task) {
   const intent = task?.capability === 'text' ? title : normalize([task?.title, task?.deliverable].filter(Boolean).join(' '));
   const page = /\b(web\s?(?:site|page)\w*|site\w*|homepage|home page|ana sayfa\w*|landing page|seo|lighthouse)\b/.test(intent);
   const check = /\b(audit\w*|qa|quality assurance|seo|denet\w*|kontrol\w*|hata\w*|bug\w*|error\w*|issue\w*)\b/.test(intent);
-  const browserFlow = /\b(checkout|sepet\w*|odeme\w*|add to cart|sign[ -]?in|login|giris\w*|button\w*|buton\w*|tikla\w*|click\w*)\b/.test(intent);
-  const runTest = /\b(test et\w*|dene\w*|dogrula\w*|run|verify|exercise|execute|try|click|tikla\w*)\b/.test(intent);
+  const browserFlow = /\b(checkout|sepet\w*|odeme\w*|add to cart|sign[ -]?in|login|giris\w*|button\w*|buton\w*|tikla(?!ma)\w*|click\w*)\b/.test(intent);
+  const runTest = /\b(test et\w*|dene\w*|dogrula\w*|run|verify|exercise|execute|try|click|tikla(?!ma)\w*)\b/.test(intent);
   if (/\b(browser|chromium|chrome|tarayici\w*)\b/.test(intent) && /\b(render\w*|page load|dom|script error\w*|acilis\w*|yuklen\w*)\b/.test(intent) && !browserFlow) return 'browser-check';
   if (browserFlow && runTest && !/\b(test (?:plan|cases|senaryo\w*)|draft|taslak|outline)\b/.test(intent)) return 'browser-test';
   if (page && check) return 'site-audit';
-  if (/\b(research\w*|investigat\w*|compare|market study|source review|arastir\w*|incele\w*|karsilastir\w*)\b/.test(intent)) return 'source-research';
+  if (/\b(research\w*|investigat\w*|market study|source review|arastir\w*)\b/.test(intent)) return 'source-research';
+  if (task?.capability !== 'text' && /\b(compare|incele\w*|karsilastir\w*)\b/.test(intent)) return 'source-research';
   return 'text';
 }
 
@@ -120,4 +122,40 @@ export function reviewEvidence(task) {
 
 export function usageTokens(usage) {
   return Number(usage?.total_tokens ?? usage?.totalTokenCount ?? (Number(usage?.input_tokens||0)+Number(usage?.output_tokens||0))) || 0;
+}
+
+// Only recognize two explicitly labeled periods with plain integer counts from the user's brief.
+export function verifiedBriefMetrics(brief) {
+  const source = String(brief || '').normalize('NFC');
+  const tr = /\b(geçen hafta|bu hafta)\s*:?\s*(\d{1,12})\s+tıklama\s*(?:,\s*|ve\s+)(\d{1,12})\s+satış(?:\s*(?:,\s*|ve\s+)(\d{1,12})\s+gösterim)?(?![\p{L}\p{N}])/giu;
+  const en = /\b(last week|this week)\s*:?\s*(\d{1,12})\s+clicks\s*(?:,\s*|and\s+)(\d{1,12})\s+sales(?:\s*(?:,\s*|and\s+)(\d{1,12})\s+impressions)?(?![\p{L}\p{N}])/giu;
+  let matches = [...source.matchAll(tr)];
+  const turkish = matches.length > 0;
+  if (!turkish) matches = [...source.matchAll(en)];
+  if (matches.length !== 2) return '';
+  const periods = new Map(matches.map(([, label, clicks, sales, impressions]) =>
+    [label.toLowerCase(), { clicks: Number(clicks), sales: Number(sales), impressions: impressions === undefined ? null : Number(impressions) }]));
+  const before = periods.get(turkish ? 'geçen hafta' : 'last week');
+  const after = periods.get(turkish ? 'bu hafta' : 'this week');
+  if (!before || !after) return '';
+  const pct = value => String(Number(value.toFixed(4)));
+  const line = (name, numerator, denominator) => {
+    if (before[denominator] === null || after[denominator] === null || !before[denominator] || !after[denominator]) {
+      return name + (turkish ? ': hesaplanamadı (payda eksik veya sıfır).' : ': unavailable (missing or zero denominator).');
+    }
+    const a = 100 * before[numerator] / before[denominator];
+    const b = 100 * after[numerator] / after[denominator];
+    const relative = a === 0 ? (turkish ? 'hesaplanamadı' : 'unavailable') : pct((b - a) / a * 100) + '%';
+    return `${name}: ${before[numerator]}/${before[denominator]} = ${pct(a)}% → ${after[numerator]}/${after[denominator]} = ${pct(b)}% · Δ ${pct(b - a)} ${turkish ? 'yüzde puanı · göreli değişim' : 'percentage points · relative change'} ${relative}`;
+  };
+  return [
+    turkish ? 'Brifteki verilerden hesaplanan metrikler (geçen hafta → bu hafta)' : 'Metrics calculated from the brief (last week → this week)',
+    line(turkish ? 'Satış/tıklama dönüşüm oranı' : 'Click-to-sale conversion rate', 'sales', 'clicks'),
+    line('CTR', 'clicks', 'impressions')
+  ].join('\n');
+}
+
+export function reportedCostMicros(calls) {
+  if (!calls.length || calls.some(call => !Number.isSafeInteger(call.costMicros) || call.costMicros < 0)) return null;
+  return calls.reduce((sum,call) => sum + call.costMicros, 0);
 }

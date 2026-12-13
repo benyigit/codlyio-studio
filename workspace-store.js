@@ -1,3 +1,5 @@
+import { openWorkspaceEventFeed } from "./workspace-events.js";
+
 export async function getSocialLoginProviders(config, fetcher=fetch) {
   try {
     const url = new URL(config.supabaseUrl);
@@ -153,6 +155,20 @@ export function createWorkspaceStore(config, sdk = window.supabase) {
         }
         throw error;
       }
+    },
+    get legacy() { return storageMode === "legacy"; },
+    async eventState(id, rows, known) {
+      const page = await unwrap(client.rpc("workspace_event_state", {
+        target_workspace_id: id, after_sequence: String(BigInt(rows[0].sequence)-1n),
+        through_sequence: rows.at(-1).sequence, known_revision: known
+      }));
+      if (!page || page.revision < known) throw new Error("Workspace state unavailable");
+      return page;
+    },
+    acceptRevision(id, revision) { revisions[id] = revision; },
+    mergeRunStates,
+    subscribeWorkspaceEvents(workspaceId, options) {
+      return openWorkspaceEventFeed(client, workspaceId, options);
     },
     subscribeSnapshot(workspaceId, callback, legacyUserId) {
       const channel = client.channel("workspace-snapshot-" + workspaceId)

@@ -1606,3 +1606,31 @@ textarea.set-input { min-height: 78px; resize: vertical; line-height: 1.55; }
 .marketing-card .team-plan-actions, .calendar-page > .team-plan-actions { margin-block: 12px; flex-wrap: wrap; }
 .calendar-page .cal-post { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 3px 4px; border: 0; border-inline-start: 2px solid currentColor; background: transparent; color: inherit; text-align: start; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marketing-form-error { color: var(--text); font-size: .85rem; }
+
+.employee-route-recipients {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.employee-route-recipients summary { cursor: pointer; padding: 4px 0; }
+.employee-route-recipient-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.employee-route-recipient-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.employee-route-recipient-list input[type=checkbox] { width: 16px; height: 16px; flex: none; }
+.employee-route-recipient-list small { display: block; color: var(--muted); }
+
+.peer-log { margin-block: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.peer-log summary { cursor: pointer; font-weight: 600; padding-block: 5px; }
+.peer-log article { border-inline-start: 2px solid currentColor; padding-inline-start: 12px; margin-block: 10px; }
+.peer-log article p { white-space: pre-wrap; margin-block: 5px; line-height: 1.5; }
