@@ -78,6 +78,6 @@ I would use the six-month subscription to review and implement the published rel
 1. Complete [the public-release checklist](PUBLIC_RELEASE_CHECKLIST.md) on the standalone web repository.
 2. Make the **web repository** public; leave the iOS repository private.
 3. If desired, make the GitHub project board public separately. Issues in the web repository become visible when the repository does.
-4. Attach the office image from `assets/marketing/studio-office.webp`, and optionally a task-flow recording made with test data. Do not attach real account details.
+4. Attach the office image from `assets/marketing/studio-office.webp` and, if the form supports it, the user-provided iOS preview from `assets/marketing/ios-office-preview.png`. The iOS source is not public. A task-flow recording should use test data only.
 5. Enter verifiable metrics only: public repository URL, contribution records and any genuine usage evidence. Do not invent stars, users, downloads or external maintainers.
 6. Check the program's current benefit and terms. A six-month Claude Ultra subscription is distinct from Claude API credits.

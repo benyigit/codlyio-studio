@@ -9,6 +9,7 @@ This is the standalone **web** repository, `benyigit/codlyio-studio`. The produc
 - [x] Confirmed `.env.local` is ignored, `.claude/` is ignored, and neither is tracked.
 - [x] Scanned the source history for recognizable API secrets and private-key headers; no high-confidence matches were found. Pattern scanning cannot prove that every credential is absent.
 - [x] Checked the README office image for visible account, task, and credential text.
+- [x] Added the user-provided iOS office preview as media only; the native source remains absent. The screenshot visibly names the user's Longhorn Print workspace, which the user explicitly chose to share.
 - [x] Updated a vulnerable transitive `cross-spawn` dependency; `npm audit --omit=dev` reports zero advisories.
 - [x] Ran a fresh `npm ci`, 162 web tests, the office geometry check and the static build on the filtered repository.
 - [x] Preserved accurate historical Claude co-author credits. Do not rewrite authorship to imply that AI tools or other contributors were absent.
