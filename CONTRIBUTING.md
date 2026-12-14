@@ -16,6 +16,7 @@ Put local settings in `.env.local`, which is ignored by Git. Start from `.env.ex
 
 ## Pull requests
 
+- This repository is public, including every branch and its Git history. Submit only code and assets intended for public release. The native iOS client, private product work, customer-specific configuration, research, and credentials belong in separate private repositories; do not open a public PR containing them, even temporarily.
 - Explain what changed, why, and how you tested it.
 - Add a focused test when changing state transitions, permissions, worker coordination, or a security boundary.
 - Keep migrations ordered by timestamp and describe how to validate them on a fresh test database.
