@@ -73,6 +73,22 @@ I would use the six-month subscription to review and implement the published rel
 
 > I maintain Codlyio Studio, an MIT-licensed web workspace for assigning AI tasks to workers configured with cloud or local models. A manager turns a goal into a reviewable plan, workers exchange recorded questions and answers, and consequential connected-app actions require user approval. The repository includes the application, Supabase migrations, automated tests, a contribution guide and an eight-month roadmap. I am opening the web code to external contributors because agent reliability, model routing, accessibility and safe tool execution improve when they can be inspected and tested in public. The project is early: I cannot yet claim substantial independent adoption, and I am applying under the program's invitation to explain projects outside its listed thresholds. I would use Claude to address the documented reliability gaps and make the project easier for other developers to run and contribute to.
 
+## Text for the current application form
+
+The form also asks for first name, last name, the email of an existing Claude account if applicable, and a repository selected through GitHub. Use the account email that actually belongs to the applicant; do not substitute the project's contact address unless it is the account email.
+
+### “Tell us about the project's reach and impact”
+
+> Codlyio Studio is an MIT-licensed web application for coordinating AI workers across cloud and local models. The manager turns a user's goal into a reviewable plan, assigns steps to configured workers, and records questions, approvals, progress and outputs. A Three.js office makes task state visible, while a Node.js API, Supabase migrations and automated tests implement the underlying workspace. I maintain the project and have kept an active development history, including more than 70 web commits after removing the private iOS client from this repository. The current suite has 162 passing web tests, and an eight-month public roadmap tracks reliability, accessibility, model routing and integration work. The project is newly opening to external contributors, so I cannot honestly claim dependency counts, download volume or a large contributor community yet. Its potential value is as an inspectable, self-hostable example of multi-model orchestration with explicit human approvals and persistent task history. I welcome outside contributors and have published setup, security and contribution guidance.
+
+### “How will you use the subscription for your project?”
+
+> I would use Claude to review the architecture and tests for worker-to-worker handoffs, timeout recovery, note-based continuation, offline synchronization and safe connected-app actions. The next priorities are validating a full-team question-routing run with a strong model, preventing low-quality results from being marked complete, improving provider connection errors, and making the repository easier for a new contributor to run. I would use the subscription for code review, focused test design, documentation and accessibility work. I will keep test evidence, human approval and real provider receipts separate from model-generated suggestions. The subscription would support my maintainer work; I do not assume it includes API credits for the product's users.
+
+### Optional “Other info”
+
+> Repository: https://github.com/benyigit/codlyio-studio — roadmap: https://github.com/users/benyigit/projects/2. The native iOS client is developed separately and its source is not public. I am applying as an early maintainer under the invitation to explain projects outside the listed quantitative thresholds.
+
 ## Submit only after checking
 
 1. Complete [the public-release checklist](PUBLIC_RELEASE_CHECKLIST.md) on the standalone web repository.
