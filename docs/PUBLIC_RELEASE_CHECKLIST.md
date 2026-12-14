@@ -12,13 +12,17 @@ This is the standalone **web** repository, `benyigit/codlyio-studio`. The produc
 - [x] Updated a vulnerable transitive `cross-spawn` dependency; `npm audit --omit=dev` reports zero advisories.
 - [x] Ran a fresh `npm ci`, 162 web tests, the office geometry check and the static build on the filtered repository.
 - [x] Preserved accurate historical Claude co-author credits. Do not rewrite authorship to imply that AI tools or other contributors were absent.
+- [x] Created `benyigit/codlyio-studio` as a separate private GitHub repository. The production repository remains private.
+- [x] Moved the eight-month planning board to the new repository: eight issues and milestones, with the first month `In Progress`.
+- [x] Confirmed the new repository's first hosted CI run passed.
+- [x] Re-scanned 497 reachable historical blobs: no high-confidence secrets, no non-project personal email addresses, no old production project identifier, and no private iOS or research paths.
+- [x] Enabled GitHub vulnerability alerts and automated security fixes for the new repository.
+- [x] Added notices for bundled fonts and third-party integration marks.
 
 ## Before changing visibility
 
-- [ ] Create and verify the new private GitHub repository; confirm the production repository remains private.
-- [ ] Move the eight-month issues and private project board to the new repository; decide whether the board should become public when the repository does.
-- [ ] Confirm the new repository's hosted CI run passes.
-- [ ] Review historical text and assets for private customer data, copied material and less recognizable credentials. A local pattern scan is a useful check, not a full legal or security audit.
-- [ ] Enable private vulnerability reporting, branch protection, secret scanning and Dependabot alerts where available.
+- [ ] Decide whether the GitHub project board should become public when the repository does; its visibility is separate.
+- [ ] Review historical text and assets for copied material and less recognizable credentials. The scans above are useful checks, not a full legal or security audit.
+- [ ] After public visibility, enable private vulnerability reporting and any additional secret scanning or branch protection available to the repository.
 - [ ] Review the application against the program's current criteria; make no claim of external adoption without evidence.
 - [ ] Get the maintainer's final approval, then change the new repository's visibility. No preparation step changes visibility automatically.

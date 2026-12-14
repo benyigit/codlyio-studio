@@ -77,4 +77,4 @@ For a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening a publ
 
 ## License
 
-[MIT](LICENSE) © 2026 Yiğit Özcan.
+[MIT](LICENSE) © 2026 Yiğit Özcan. Third-party marks and fonts have [separate notices](THIRD_PARTY_NOTICES.md).
