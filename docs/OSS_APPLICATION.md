@@ -1,7 +1,7 @@
 # Codlyio Studio — open-source application dossier
 
 - **Maintainer:** Yiğit Özcan (`benyigit`)
-- **Repository:** `https://github.com/benyigit/codlyiostudio`
+- **Repository:** `https://github.com/benyigit/codlyio-studio`
 - **License:** MIT
 - **Project:** `https://studio.codlyio.com/`
 - **Status:** Active development; public release preparation is in a draft pull request. The native iOS client is developed separately and is not open-sourced in this repository.

@@ -2,7 +2,7 @@
 
 **Planning window:** December 2026–July 2027. These are proposed targets for an open development project, not claims that the work is finished. Work is accepted only when its checks pass. The most urgent security and reliability work can move ahead of calendar order.
 
-The [GitHub project board](https://github.com/users/benyigit/projects/2) tracks the eight monthly [issues and milestones](https://github.com/benyigit/codlyiostudio/issues?q=is%3Aissue+label%3Aroadmap). The board remains private until the maintainer decides to publish it.
+The [GitHub project board](https://github.com/users/benyigit/projects/2) tracks the eight monthly [issues and milestones](https://github.com/benyigit/codlyio-studio/issues?q=is%3Aissue+label%3Aroadmap). The board remains private until the maintainer decides to publish it.
 
 | Month | Focus | Deliverables | Done when |
 | --- | --- | --- | --- |

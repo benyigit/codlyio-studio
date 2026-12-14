@@ -4,7 +4,7 @@ This checklist records the state of the **web repository**. The iOS repository i
 
 ## Completed in the local preparation pass
 
-- [x] Confirmed `benyigit/codlyiostudio` is still private.
+- [x] Confirmed `benyigit/codlyio-studio` is still private.
 - [x] Confirmed `.env.local` is ignored and has never been tracked in the current Git history.
 - [x] Confirmed `.claude/launch.json` is untracked. Do not add it to a commit.
 - [x] Scanned 499 historical Git blobs for high-confidence provider-secret, private-key, and secret-assignment patterns; no matches found. Pattern scanning does not prove the absence of every secret.

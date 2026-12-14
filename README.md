@@ -71,7 +71,7 @@ The manager proposes work; the user can inspect it before execution. External wr
 
 ## Contributing
 
-We welcome focused issues and pull requests, especially reproducible model-route tests, accessibility improvements, localization, provider adapters, and documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. The [roadmap](docs/ROADMAP_8_MONTHS.md) and its [GitHub issues](https://github.com/benyigit/codlyiostudio/issues?q=is%3Aissue+label%3Aroadmap) give suggested areas to work on; their dates are targets, not a promise that a feature is complete.
+We welcome focused issues and pull requests, especially reproducible model-route tests, accessibility improvements, localization, provider adapters, and documentation. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. The [roadmap](docs/ROADMAP_8_MONTHS.md) and its [GitHub issues](https://github.com/benyigit/codlyio-studio/issues?q=is%3Aissue+label%3Aroadmap) give suggested areas to work on; their dates are targets, not a promise that a feature is complete.
 
 For a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
