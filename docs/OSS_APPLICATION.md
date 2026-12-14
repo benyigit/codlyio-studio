@@ -4,7 +4,7 @@
 - **Repository:** `https://github.com/benyigit/codlyio-studio`
 - **License:** MIT
 - **Project:** `https://studio.codlyio.com/`
-- **Status:** Active development; public release preparation is in a draft pull request. The native iOS client is developed separately and is not open-sourced in this repository.
+- **Status:** Active development; the web repository is being prepared privately for public release. The native iOS client is developed separately and is not open-sourced in this repository.
 
 This document is an English source of truth for an application. Adapt its answers to the actual form after the web repository is public. It does **not** assert eligibility, external adoption, or approval. Read the current [Claude for Open Source criteria](https://claude.com/contact-sales/claude-for-oss) before submission.
 
@@ -50,7 +50,7 @@ Good entry points include a reproducible route test for a provider, an accessibi
 
 ## Maintainer activity and evidence
 
-As of this preparation pass, the repository has 78 earlier commits and a new documentation pull request. It has 162 passing web tests locally, a passing office geometry check and a successful static build. The project has an eight-month GitHub roadmap with eight issues and milestones. These facts demonstrate ongoing development; they do **not** demonstrate external open-source adoption. Recheck counts immediately before applying.
+As of this preparation pass, the web history retains more than 70 development commits after removing private iOS and internal research paths. It has 162 passing web tests locally, a passing office geometry check and a successful static build. The project has an eight-month GitHub roadmap with eight issues and milestones. These facts demonstrate ongoing development; they do **not** demonstrate external open-source adoption. Recheck counts immediately before applying.
 
 The repository is currently private with no stars, forks or independent contributors recorded at the time of preparation. Historical commits include accurate AI co-author credits. Do not remove attribution or claim that all code was written without tools. The maintainer directs the product, reviews changes and owns the release decisions.
 
@@ -75,7 +75,7 @@ I would use the six-month subscription to review and implement the published rel
 
 ## Submit only after checking
 
-1. Complete [the public-release checklist](PUBLIC_RELEASE_CHECKLIST.md) and merge the preparation PR.
+1. Complete [the public-release checklist](PUBLIC_RELEASE_CHECKLIST.md) on the standalone web repository.
 2. Make the **web repository** public; leave the iOS repository private.
 3. If desired, make the GitHub project board public separately. Issues in the web repository become visible when the repository does.
 4. Attach the office image from `assets/marketing/studio-office.webp`, and optionally a task-flow recording made with test data. Do not attach real account details.

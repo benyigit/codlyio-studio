@@ -1,31 +1,24 @@
 # Public release checklist
 
-This checklist records the state of the **web repository**. The iOS repository is separate and stays private.
+This is the standalone **web** repository, `benyigit/codlyio-studio`. The production repository and native iOS repository stay private.
 
-## Completed in the local preparation pass
+## Completed locally
 
-- [x] Confirmed `benyigit/codlyio-studio` is still private.
-- [x] Confirmed `.env.local` is ignored and has never been tracked in the current Git history.
-- [x] Confirmed `.claude/launch.json` is untracked. Do not add it to a commit.
-- [x] Scanned 499 historical Git blobs for high-confidence provider-secret, private-key, and secret-assignment patterns; no matches found. Pattern scanning does not prove the absence of every secret.
-- [x] Prepared English README, contribution guide, security policy, application draft, and eight-month roadmap.
-- [x] Kept the separate iOS source repository out of this web repository.
-- [x] Found and updated a vulnerable transitive `cross-spawn` version; the local production-dependency audit now reports zero known advisories.
-- [x] Added CI checks for tests, office geometry, build, and dependency audit (the hosted workflow still needs to run on GitHub).
-- [x] Created a private GitHub project board with eight dated milestones and eight linked issues, all in `Todo`.
-- [x] Ran `npm ci`, `npm test` (162 passed), `npm run check:office`, `npm run build`, and `npm audit --omit=dev` (zero reported advisories) after the dependency update.
-- [x] Checked the office image used in the README; it contains no account, task, or credential text.
-- [x] Confirmed the GitHub Actions `verify` job passed for both push and pull request on the preparation branch.
-- [x] Checked commit attribution: historical commits include Claude co-author credits. Preserve accurate attribution; do not rewrite history to imply that tools or collaborators were absent.
+- [x] Preserved the web development history while removing `ios/`, private competitor research, and internal product requirements from every reachable commit in this repository.
+- [x] Reintroduced only the sanitized current implementation roadmap. Its older production project identifier is absent from the new history.
+- [x] Confirmed `.env.local` is ignored, `.claude/` is ignored, and neither is tracked.
+- [x] Scanned the source history for recognizable API secrets and private-key headers; no high-confidence matches were found. Pattern scanning cannot prove that every credential is absent.
+- [x] Checked the README office image for visible account, task, and credential text.
+- [x] Updated a vulnerable transitive `cross-spawn` dependency; `npm audit --omit=dev` reports zero advisories.
+- [x] Ran a fresh `npm ci`, 162 web tests, the office geometry check and the static build on the filtered repository.
+- [x] Preserved accurate historical Claude co-author credits. Do not rewrite authorship to imply that AI tools or other contributors were absent.
 
-## Required before changing visibility
+## Before changing visibility
 
-- [ ] Review every tracked file and commit history for personal data, copied material, private business details, or less recognizable credentials. In particular, review `LYNGL_RESEARCH.md`, `PRODUCT_REQUIREMENTS.md`, `IMPLEMENTATION_ROADMAP.md`, database migrations, and commit messages. Removing a file from the latest commit does **not** remove it from public Git history.
-- [ ] Replace production-specific identifiers and migration history in `IMPLEMENTATION_ROADMAP.md` and the Turkish developer guide with generic test-environment wording where appropriate.
-- [ ] Optionally capture a task-flow demo with a test workspace. Check all labels, user names, emails, tasks, and browser chrome before posting it.
-- [ ] Confirm GitHub CI again after any further change to the candidate commit.
-- [ ] Enable GitHub private vulnerability reporting, branch protection, secret scanning and Dependabot alerts where available.
-- [ ] Decide whether the GitHub project board should become public when the repository becomes public; its visibility is separate.
-- [ ] Decide whether to publish the existing history or a clean source snapshot. If any historical secret is found, rotate it before publication and remove it from the public history.
-- [ ] Review the application text against the program's current criteria; do not claim external contribution or adoption without evidence.
-- [ ] Get the maintainer's final approval, then change repository visibility. No step in this document changes visibility automatically.
+- [ ] Create and verify the new private GitHub repository; confirm the production repository remains private.
+- [ ] Move the eight-month issues and private project board to the new repository; decide whether the board should become public when the repository does.
+- [ ] Confirm the new repository's hosted CI run passes.
+- [ ] Review historical text and assets for private customer data, copied material and less recognizable credentials. A local pattern scan is a useful check, not a full legal or security audit.
+- [ ] Enable private vulnerability reporting, branch protection, secret scanning and Dependabot alerts where available.
+- [ ] Review the application against the program's current criteria; make no claim of external adoption without evidence.
+- [ ] Get the maintainer's final approval, then change the new repository's visibility. No preparation step changes visibility automatically.
