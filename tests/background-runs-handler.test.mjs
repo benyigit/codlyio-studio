@@ -47,3 +47,22 @@ test('an existing queued or finished run returns its durable state and does not 
   assert.equal(response.status,200);assert.deepEqual(await response.json(),{queued:false,run:stored});
  }
 });
+
+test('queued task notes are limited to one employee; online spread remains explicit',async()=>{
+ const calls=[];
+ const authorize=async()=>({id:'user-A',workspace:{employees:[{id:'staff-1'}]},db:{rpc:async(name,args)=>{calls.push({name,args});return {data:{status:'delivered',targets:{'task-A':'staff-1'}},error:null};}}});
+ const base={operation:'directive',runId:'goal-A',taskId:'task-A',employeeId:'staff-1',text:'A task note',messageId:'b54dcccb-afc5-41ea-b00b-9b9120d48601'};
+ const queued=await handleBackgroundRuns(request({...base,deliveryMode:'queued',spread:false}),{authorize});
+ assert.equal(queued.status,200);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].name,'send_task_directive');
+ assert.equal(calls[0].args.message_id,base.messageId);
+ for(const body of [{...base,deliveryMode:'queued',spread:true},{...base,deliveryMode:'other',spread:false}]){
+  const rejected=await handleBackgroundRuns(request(body),{authorize});
+  assert.equal(rejected.status,400);
+ }
+ assert.equal(calls.length,1);
+ const online=await handleBackgroundRuns(request({...base,spread:true}),{authorize});
+ assert.equal(online.status,200);
+ assert.equal(calls.length,2);
+});

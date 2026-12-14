@@ -67,7 +67,7 @@ export function createRuntimeClient({getContext, getToken, getEmployeeRoute, fet
       }, body:body ? JSON.stringify({...body, workspaceId:ctx.workspaceId, ...(runtimeMode === 'local' && target === '/api/chat' ? {deviceBudget:ctx.deviceBudget} : {})}) : undefined, signal});
       const data = await response.json().catch(() => ({}));
       checkScope();
-      if (!response.ok) throw new Error(data.error || 'Runtime request failed.');
+      if (!response.ok) throw Object.assign(new Error(data.error || 'Runtime request failed.'), {status:response.status});
       return data;
     }
 
