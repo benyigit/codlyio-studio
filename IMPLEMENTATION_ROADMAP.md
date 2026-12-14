@@ -8,7 +8,9 @@ This plan follows the current repository state. The 3D office scene is out of sc
 2. Manager: validate brief interpretation, assignments only to available staff, dependency order, progress, and final output.
 3. Sign-in and registration: verify Google, GitHub, and Apple provider configuration and actual callback flows on web and iOS, including first sign-in, returning users, cancellation, and account identity.
 4. Animated introductory walkthrough after sign-up, with skip and reduced-motion support.
-5. Office editor: prototype a versioned layout per workspace. Add rooms, place furnishings, verify clear entrances and walkable paths, and test editor permissions and workspace isolation before enabling shared edits.
+5. Office editor: prototype a versioned layout per workspace. Expand the floor plan, add rooms and user-defined departments, assign workers, place furnishings and equipment, verify clear entrances and walkable paths, and test editor permissions and workspace isolation before enabling shared edits.
+
+After the public pilot, research an optional office or employee level system. Progress must be explainable and based on verified work; it must not unlock permissions, spending, provider access or external actions. See [the public roadmap](docs/ROADMAP_8_MONTHS.md) for the prototype and future backlog.
 
 ## E durumu: açık maddelerle tamam
 
