@@ -6,12 +6,11 @@ Codlyio Studio gives a manager a goal, turns the goal into a reviewable plan, as
 
 ![Isometric Codlyio Studio office](assets/marketing/studio-office.webp)
 
-<details>
-<summary>Native iOS office preview — separate private client</summary>
+### Native iOS preview
 
 <img src="assets/marketing/ios-office-preview.png" alt="Codlyio Studio office on iPhone with an employee detail card" width="320">
 
-</details>
+The iOS app is a separately developed private client; its source code is not part of this repository.
 
 > **Project status:** Active development. The repository contains a working web application and tests, but it is not a fully autonomous or production-certified agent platform. The [known limits](#known-limits) and [eight-month roadmap](docs/ROADMAP_8_MONTHS.md) are part of the project plan. The native iOS client is developed separately and its source code is not included here.
 
