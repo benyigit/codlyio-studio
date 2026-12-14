@@ -15,13 +15,15 @@ This checklist records the state of the **web repository**. The iOS repository i
 - [x] Created a private GitHub project board with eight dated milestones and eight linked issues, all in `Todo`.
 - [x] Ran `npm ci`, `npm test` (162 passed), `npm run check:office`, `npm run build`, and `npm audit --omit=dev` (zero reported advisories) after the dependency update.
 - [x] Checked the office image used in the README; it contains no account, task, or credential text.
+- [x] Confirmed the GitHub Actions `verify` job passed for both push and pull request on the preparation branch.
+- [x] Checked commit attribution: historical commits include Claude co-author credits. Preserve accurate attribution; do not rewrite history to imply that tools or collaborators were absent.
 
 ## Required before changing visibility
 
 - [ ] Review every tracked file and commit history for personal data, copied material, private business details, or less recognizable credentials. In particular, review `LYNGL_RESEARCH.md`, `PRODUCT_REQUIREMENTS.md`, `IMPLEMENTATION_ROADMAP.md`, database migrations, and commit messages. Removing a file from the latest commit does **not** remove it from public Git history.
 - [ ] Replace production-specific identifiers and migration history in `IMPLEMENTATION_ROADMAP.md` and the Turkish developer guide with generic test-environment wording where appropriate.
 - [ ] Optionally capture a task-flow demo with a test workspace. Check all labels, user names, emails, tasks, and browser chrome before posting it.
-- [ ] Confirm the hosted GitHub CI run on the candidate commit; local tests, office check, build, and audit passed.
+- [ ] Confirm GitHub CI again after any further change to the candidate commit.
 - [ ] Enable GitHub private vulnerability reporting, branch protection, secret scanning and Dependabot alerts where available.
 - [ ] Decide whether the GitHub project board should become public when the repository becomes public; its visibility is separate.
 - [ ] Decide whether to publish the existing history or a clean source snapshot. If any historical secret is found, rotate it before publication and remove it from the public history.
